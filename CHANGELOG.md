@@ -5,7 +5,7 @@
 In short: A clean-up before the official release: shorter, tidier code, better tests and docs. The widgets and the menu don't change. Versions before 1.9 are no longer supported: if you haven't picked calendars in Settings, School Widget reads none.
 
 - **Calendars:** the days-off and tests calendars are read only when picked in **Настройки** (or named in the Parameter). The old defaults "Off-School" and "Контролни" for settings from before 1.8.5 are gone; `tests=on` / `tests=yes` no longer means "Контролни".
-- **Gone with the old versions:** copying the old `uchilishte/` folder, the `uchilishte:` link prefix and the `uchilishte-import.txt` file name. Only `school-widget:` links and `school-widget-import.txt` are read.
+- **Gone with the old versions:** copying the old `uchilishte/` folder and the `uchilishte:` link prefix. `uchilishte-import.txt` is still read, because the published Shortcut (built for 1.8) still saves the clipboard under that name.
 - **Code:** shared helpers for the files, one listing of saved timetables, one request queue in the menu; unused strings and variables removed.
 - **Tests and tools:** one test harness for all suites; new tests for the Parameter, refresh dates and an install with no calendars; the preview galleries share one renderer; the Wi-Fi dev server is gone (betas bring changes to the phone); leftover plans and sketches removed.
 - **Smaller download:** the released copy keeps the Cyrillic as UTF-8 text instead of `\u` escapes: about 170 kB instead of 204 kB. `tools/preview/compare-build.js` and `SCRIPT_BUILD=squash` check that the squashed copy draws and behaves like the readable one.
