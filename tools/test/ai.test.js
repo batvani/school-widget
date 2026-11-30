@@ -13,7 +13,7 @@ const EX = JSON.parse(fs.readFileSync(P("ai/example.json"), "utf8"));
 const FIX = JSON.parse(fs.readFileSync(P("tools/preview/fixtures/sample-2027.json"), "utf8"));
 const INSTALLER = fs.readFileSync(P("ai/install-script.js"), "utf8");
 const RAWJS = "https://github.com/batvani/school-widget/releases/latest/download/school-widget.js";
-const T = "2026-11-05T10:20", ME = "/icloud/Инсталатор.js", SW = "/icloud/School Widget.js", IMPF = "/icloud/school-widget-import.txt";
+const T = "2026-11-05T10:20", ME = "/icloud/Инсталатор.js", SW = "/icloud/School Widget.js";
 
 const { test, finish } = require("./harness");
 
@@ -68,7 +68,6 @@ const { test, finish } = require("./harness");
   await test("not there yet: downloads School Widget, opens it; School Widget then shows its setup page", async () => {
     const r = await run(T, "small", { src: INSTALLER, filename: ME, app: true, alerts: [0, 0], net: u => u === RAWJS ? SRC : null });
     assert.strictEqual(r.files[SW], SRC);
-    assert(!(IMPF in r.files), "no timetable in the installer");
     assert.deepStrictEqual(r.opened, ["scriptable:///run/School%20Widget"]);
     assert.deepStrictEqual(r.alerts.map(a => a.title), ["Инсталиране на School Widget", "Готово"]);
     const files = Object.fromEntries(Object.entries(r.files).filter(([k]) => k.startsWith("/icloud/")));

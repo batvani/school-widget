@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Gone:** the `school-widget-import.txt` file next to the script is no longer read (nothing makes it since the Shortcut was rebuilt). Timetables come in through links, **Постави** and **От файл**.
+
 ## 1.9.0 — 26 Nov 2026
 Накратко: Подреждане преди официалното издание: по-кратък и по-чист код, по-добри тестове и документация. Уиджетите и менюто не се променят. Старите версии (преди 1.9) вече не се поддържат: ако не си избрал календари в Настройки, School Widget не чете никой.
 In short: A clean-up before the official release: shorter, tidier code, better tests and docs. The widgets and the menu don't change. Versions before 1.9 are no longer supported: if you haven't picked calendars in Settings, School Widget reads none.

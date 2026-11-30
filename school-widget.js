@@ -373,7 +373,7 @@ const STRINGS = {
       clipTitle: "Програма в клипборда", clipLead: "Копирана е програма (%). Да я внеса ли?", clipYes: "Внеси я", no: "Не",
       addCal: "Добави ваканциите в календара си", importBtn: "Внеси програма", paste: "Постави", file: "От файл",
       copied: "Промптът е копиран ✓ Постави го в AI-а заедно със снимката на програмата.", emptyClip: "Клипбордът е празен. Копирай целия отговор на AI-а и опитай пак.",
-      newer: "Тази програма е от по-нова версия на School Widget. Първо обнови School Widget.", fileBad: "Файлът за внасяне (school-widget-import.txt) не стана. Да го изтрия ли?", fileGone: "Изтрий файла",
+      newer: "Тази програма е от по-нова версия на School Widget. Първо обнови School Widget.",
       doneTitle: "Програмата е запазена", doneLead: "Сега добави уиджета. Тези стъпки са и в Настройки → Как да добавя уиджет.", toMenu: "Към менюто",
       share: "Сподели програмата", shareLead: "За съучениците: една снимка и един AI чат стигат за целия клас.", shareWhat: "Какво се споделя",
       shareYes: ["Часовете, стаите, звънците, имената", "И двете групи (всеки избира своята)"], shareNo: "Твоите важни (червени) часове и твоята група",
@@ -485,7 +485,7 @@ const STRINGS = {
       clipTitle: "A timetable on the clipboard", clipLead: "A timetable is copied (%). Bring it in?", clipYes: "Bring it in", no: "No",
       addCal: "Add the holidays to your calendar", importBtn: "Import a timetable", paste: "Paste", file: "From a file",
       copied: "Prompt copied ✓ Paste it into the AI together with the photo of your timetable.", emptyClip: "The clipboard is empty. Copy the AI's whole answer and try again.",
-      newer: "This timetable is from a newer version of School Widget. Update School Widget first.", fileBad: "The import file (school-widget-import.txt) didn't work. Delete it?", fileGone: "Delete the file",
+      newer: "This timetable is from a newer version of School Widget. Update School Widget first.",
       doneTitle: "Timetable saved", doneLead: "Now add the widget. These steps are also in Settings → How to add the widget.", toMenu: "To the menu",
       share: "Share the timetable", shareLead: "For your classmates: one photo and one AI chat are enough for the whole class.", shareWhat: "What is shared",
       shareYes: ["The classes, rooms, bells and names", "Both groups (everyone picks theirs)"], shareNo: "Your important (red) classes and your group",
@@ -615,7 +615,7 @@ let C = makeColors(S.theme);
 // folder (next to the settings file), so an update can replace this code without touching it.
 // The built-in DATA above is a made-up demo, used only when there is no data file (never saved).
 const HISTORY_KEEP = 5;
-// state.json: update state and the built-in DATA's fingerprint at adoption.
+// state.json: the self-update's state, plus small notes (the broken file already logged, the last holidays check).
 function readState() { try { return readJSON(dataPath("state.json")) || {}; } catch (e) { return {}; } }
 function writeState(st) { try { writeJSON(dataPath("state.json"), st); } catch (e) { console.error("Saving state: " + e); } }
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -1026,8 +1026,8 @@ function useTimetable(d) {
   TT = resolveGroups(d);
   TT.lastDay = lastDayFor(d);
 }
-// The data file; else adopt the built-in DATA (unless it is the demo);
-// a broken file falls back to the built-in DATA. Runs in widget runs too.
+// The data file; else the built-in DATA (shown, never saved);
+// a broken file falls back to the built-in DATA too. Runs in widget runs too.
 function loadTimetable() {
   for (const k of Object.keys(TINFO)) delete TINFO[k];
   const fm = FileManager.local(), p = dataPath("data.json"), st = readState();
@@ -2584,17 +2584,11 @@ async function versionAction(a, v) {
   return r.reason === "offline" ? X.offline : r.reason === "not newer" ? (a === "force" ? X.resumed : X.none) : X.failed(r.reason);
 }
 // ════════════════════════ IMPORT AND THE TIMETABLE EDITOR (since 1.6.0) ════════════════════════
-// Sources: the link's ?data= and the import file next to the script (checked at start, in the app),
+// Sources: the link's ?data= (checked at start, in the app),
 // "Постави" (the clipboard) and "От файл" (DocumentPicker). Every one goes through
 // parseImport → migrate → the editor page (validateData on every change), which saves through
 // school-widget://data?a=save: history/, then data.json. The page's code is edPage (below), which runs
 // in the WebView; the script answers its links in dataAction.
-const importPaths = () => [module.filename.slice(0, module.filename.lastIndexOf("/") + 1) + "school-widget-import.txt"];
-async function readImportFile() {
-  for (const p of importPaths()) { const t = await readText(scriptFM(), p); if (t != null) return t; }
-  return null;
-}
-function removeImportFile() { const fm = scriptFM(); for (const p of importPaths()) try { if (fm.fileExists(p)) fm.remove(p); } catch (e) { console.error("Import file: " + e); } }
 // Text → { d } (migrated, not yet checked), { error: text } or { newer: true } (update first).
 function prepareImport(text) {
   const r = parseImport(text);
@@ -2721,14 +2715,13 @@ async function dataAction(q, wv, changed) {
     if (q.m === "import") d.meta.schoolYear = syName(syOf(NOW));
     else if (!d.meta.schoolYear && ownTT()) d.meta.schoolYear = syName(ttYear(TT_FULL));
     saveTimetable(d);
-    if (q.m === "import") removeImportFile();
     if (q.city !== undefined && q.city !== loadSaved().city) { const st = loadSaved(); st.city = S.city = q.city; saveSettings(st); }
     changed(); await reload();
     await page(first ? "t1" : "t2", { done: first, msg: first ? "" : E.saved });
     if (q.cal) Safari.open(calendarPage(q.city));
     return;
   }
-  if (q.a === "cancel") { removeImportFile(); return page("t1"); }
+  if (q.a === "cancel") return page("t1");
   if (q.a === "hist") { // Предишни програми: the history/ folder, each one restored or deleted
     const fm = FileManager.local(), hd = dataPath("history"), t = f => { const d = new Date(parseInt(f)); return `${d.getDate()} ${L.months[d.getMonth()]} ${d.getFullYear()}, ${hm(d)}`; };
     const fs = historyFiles(hd);
@@ -2797,14 +2790,10 @@ async function offerClipboard() {
   return true;
 }
 // From the app menu or at start (outside the page): check the text, then open the editor.
-async function startImport(text, fromFile) {
+async function startImport(text) {
   const E = L.ed, r = prepareImport(text);
   const say = async (msg, acts = []) => { const a = new Alert(); a.title = E.importTitle; a.message = msg; acts.forEach(x => a.addAction(x)); a.addCancelAction(L.close); return a.presentAlert(); };
-  if (r.error) {
-    if (!fromFile) return say(r.error);
-    if (await say(r.error + "\n\n" + E.fileBad, [E.fileGone]) === 0) removeImportFile();
-    return;
-  }
+  if (r.error) return say(r.error);
   if (r.newer) { if (await say(E.newer, [L.set.v.update]) === 0) await say(await versionAction("install")); return; }
   await showView(computeState(NOW), "t1", null, { mode: "import", d: r.d });
 }
@@ -3592,10 +3581,10 @@ async function main() {
   confirmVersion();
   const setup = isDemo(); // a new install: no update check before the first timetable
   if (!setup) await updateTick(8);
-  // a timetable to import: from a link (?data=…), the import file next to the script (1.6.0), or
-  // (a new install) the clipboard. After it, the script ends: no menu to close as well.
-  const q = args.queryParameters || {}, file = q.data ? null : await readImportFile();
-  if (q.data || file) return startImport(q.data || file, !q.data);
+  // a timetable to import: from a link (?data=…), or (a new install) the clipboard.
+  // After it, the script ends: no menu to close as well.
+  const q = args.queryParameters || {};
+  if (q.data) return startImport(q.data);
   if (setup && !q.view && await offerClipboard()) return;
   if (setup && !q.view) return showView(computeState(NOW), "t1"); // the setup page, not the menu
   // run in Scriptable or opened by tapping the widget: straight to the full-screen menu; once after

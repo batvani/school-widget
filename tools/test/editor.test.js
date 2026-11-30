@@ -7,7 +7,7 @@ const { test, finish, clone } = require("./harness");
 const live = require("../preview/live");
 const run = require("../preview/run");
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "../preview/fixtures/sample-2027.json"), "utf8"));
-const T = "2026-11-05T10:20", DATA = "/docs/school-widget/data.json", IMPF = "/icloud/school-widget-import.txt";
+const T = "2026-11-05T10:20", DATA = "/docs/school-widget/data.json";
 const saved = r => JSON.parse(r.files[DATA]);
 const hist = r => Object.keys(r.files).filter(f => /\/school-widget\/history\/\d+\.json$/.test(f));
 // an AI's answer: a split class, an unsure room
@@ -144,20 +144,6 @@ async function editCell(page, settle, k, p, f) { await page.click(cell(k, p)); a
       await settle(); await page.click('#t2 [data-x="imp"]'); await page.click('#t2 [data-x="file"]'); await settle(300); title = await text(page, "#ed h1");
     });
     assert.strictEqual(title, "Провери програмата");
-  });
-  await test("the import file next to the script: opened at start; Отказ deletes it and saves nothing", async () => {
-    let title;
-    const r = await live(T, { files: { [IMPF]: "school-widget:j:" + JSON.stringify(IMP) } }, async (page, settle) => {
-      await settle(); title = await text(page, "#ed h1"); await page.click('[data-x="cancel"]'); await settle();
-    });
-    assert.strictEqual(title, "Провери програмата");
-    assert(!(IMPF in r.files), "the import file is gone");
-    assert.strictEqual(hist(r).length, 0, "the saved timetable is untouched");
-  });
-  await test("a broken import file: an alert offers to delete it", async () => {
-    const r = await run(T, "medium", { app: true, files: { [IMPF]: '{"week": {"1": [' }, alerts: [0] });
-    assert(/непълна или повредена/.test(r.alerts[0].message));
-    assert(!(IMPF in r.files));
   });
   await test("a timetable from a newer schema at start: Първо обнови + Обнови", async () => {
     const r = await run(T, "medium", { app: true, query: { data: "school-widget:j:" + JSON.stringify({ meta: { schema: 9 }, week: {} }) } });

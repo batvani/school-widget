@@ -1,5 +1,5 @@
 // Tests for the timetable data: validation, migration, groups, every transport format, inflate,
-// the fingerprint, and adoption of a timetable typed into the code. node tools/test/data.test.js
+// the fingerprint, and loading (the built-in DATA is shown, never saved). node tools/test/data.test.js
 const fs = require("fs"), path = require("path"), zlib = require("zlib"), assert = require("assert");
 const { test, finish, clone, tap } = require("./harness");
 const run = require("../preview/run");
@@ -200,7 +200,7 @@ function fnvRef(text) {
     assert.strictEqual(A.fingerprint("x\r\ny"), A.fingerprint("x\ny"));
   });
 
-  console.log("loading and adoption");
+  console.log("loading");
   const DATAFILE = "/docs/school-widget/data.json", STATE = "/docs/school-widget/state.json";
   await test("the demo DATA (shipped) is shown but never adopted, and never asks", async () => {
     let x;
