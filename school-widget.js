@@ -2589,10 +2589,7 @@ async function versionAction(a, v) {
 // parseImport → migrate → the editor page (validateData on every change), which saves through
 // school-widget://data?a=save: history/, then data.json. The page's code is edPage (below), which runs
 // in the WebView; the script answers its links in dataAction.
-// the second name: the published Shortcut is still the one built for 1.8, which saves the clipboard as uchilishte-import.txt
-// before installing (shortcut/STEPS.md); drop it once the Shortcut is rebuilt to the current steps
-const IMPORT_FILES = ["school-widget-import.txt", "uchilishte-import.txt"];
-const importPaths = () => IMPORT_FILES.map(n => module.filename.slice(0, module.filename.lastIndexOf("/") + 1) + n);
+const importPaths = () => [module.filename.slice(0, module.filename.lastIndexOf("/") + 1) + "school-widget-import.txt"];
 async function readImportFile() {
   for (const p of importPaths()) { const t = await readText(scriptFM(), p); if (t != null) return t; }
   return null;
