@@ -300,7 +300,7 @@ function fnvRef(text) {
     await run(T0, "small", { data: d, holidays: null, expose: o => x = o });
     assert(!x.OFF.has("2027-01-31")); // (Коледна ваканция is also in the mock's Off-School calendar)
     assert.strictEqual(x.tt().lastDay, "2027-06-30");
-    assert.strictEqual(x.hol().missing, "none");
+    assert.strictEqual(x.hol().missing, true);
     const LIST = fs.readFileSync(path.join(ROOT, "holidays/list.json"), "utf8"), asked = [];
     const r = await run(T0, "small", { data: d, holidays: null, expose: o => x = o, net: u => { asked.push(u); return /holidays\.json$/.test(u) ? LIST : null; } });
     assert(asked.includes(PAGES + "holidays.json"));
@@ -377,7 +377,7 @@ function fnvRef(text) {
   });
   await test("holidays.json: a school year that isn't published yet", async () => {
     let x; await run("2027-09-20T10:20", "small", { expose: o => x = o });
-    assert.strictEqual(x.hol().missing, "year");
+    assert.strictEqual(x.hol().missing, true);
     assert.strictEqual(x.hol().schoolYear, "2027-28");
   });
 

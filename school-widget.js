@@ -921,7 +921,7 @@ function validateData(d, opts = {}) {
     let schoolDays = 0;
     for (const [k, list] of Object.entries(d.week)) {
       if (!/^[1-6]$/.test(k)) { E("week_day", `week.${k}`, `Непознат ден "${k}" (1 = понеделник … 6 = събота).`, `Unknown day "${k}" (1 = Monday … 6 = Saturday).`); continue; }
-      const dn = ["", "Понеделник", "Вторник", "Сряда", "Четвъртък", "Петък", "Събота"][k], den = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][k];
+      const dn = cap(STRINGS.bg.weekdays[k]), den = STRINGS.en.weekdays[k];
       if (!Array.isArray(list)) { E("week_day", `week.${k}`, `${dn}: трябва да е списък от часове.`, `${den}: must be a list of periods.`); continue; }
       if (list.length > nBells) E("day_long", `week.${k}`, `${dn}: ${list.length} часа, а звънецът има ${nBells}.`, `${den}: ${list.length} periods, but there are ${nBells} bell times.`);
       if (list.length) schoolDays++;
@@ -989,7 +989,7 @@ function validateData(d, opts = {}) {
   const names = [...new Set(lessons.map(l => l.name))], spots = nameSpots();
   for (const n of names) {
     for (const sp of spots) {
-      const s = sp.use === "full" && fitSize(n, sp.size, sp.w, sp.bold) < T.fs[T.large.rowNameMin] ? short(n) : sp.use === "full" ? n : short(n);
+      const s = sp.use === "full" && fitSize(n, sp.size, sp.w, sp.bold) >= T.fs[T.large.rowNameMin] ? n : short(n); // a full name only where it fits
       if (fitSize(s, sp.size, sp.w, sp.bold) < sp.min) { W("too_wide", n, `„${s}“ е твърде дълго за ${SPOT_BG[sp.where]} — дай по-кратко име (short).`, `"${s}" is too long for the ${sp.where} widget: give it a shorter name (short).`); break; }
     }
   }
@@ -1066,17 +1066,11 @@ function loadTimetable() {
 }
 // In the app: questions about how the timetable was loaded (asked before the menu opens).
 async function timetableQuestions() {
-  const ask = async (title, msg, yes, no) => {
-    const a = new Alert(); a.title = title; a.message = msg;
-    a.addAction(yes); a.addCancelAction(no);
-    return (await a.presentAlert()) === 0;
-  };
-  if (TINFO.source === "broken") {
-    const h = lastGoodHistory();
-    if (await ask(L.brokenTitle, h ? L.brokenMsg : L.brokenMsgNoHistory, h ? L.restore : L.ok, L.close) && h) {
-      writeJSON(dataPath("data.json"), h); useTimetable(h); TINFO.source = "file";
-    }
-  }
+  if (TINFO.source !== "broken") return;
+  const h = lastGoodHistory(), a = new Alert();
+  a.title = L.brokenTitle; a.message = h ? L.brokenMsg : L.brokenMsgNoHistory;
+  a.addAction(h ? L.restore : L.ok); a.addCancelAction(L.close);
+  if (await a.presentAlert() === 0 && h) { writeJSON(dataPath("data.json"), h); useTimetable(h); TINFO.source = "file"; }
 }
 
 // ════════════════════════ SELF-UPDATE (since 1.5.0) ════════════════════════
@@ -1232,7 +1226,7 @@ function loadHolidays() {
   let doc = null;
   try { doc = readJSON(holPath()); } catch (e) { }
   const sy = syName(syOf(NOW)), y = holValid(doc) ? doc.years.find(x => x.schoolYear === sy) : null;
-  HOLIDAYS = y ? Object.assign({ lastDay: {} }, y) : { schoolYear: sy, lastDay: {}, daysOff: [], missing: !doc ? "none" : "year" };
+  HOLIDAYS = y ? Object.assign({ lastDay: {} }, y) : { schoolYear: sy, lastDay: {}, daysOff: [], missing: true }; // no holidays.json yet, or not this school year
   HOLIDAYS.cities = holValid(doc) && Array.isArray(doc.cities) ? doc.cities.filter(c => typeof c === "string") : [];
 }
 // Downloads holidays.json if the copy is older than maxAge (or missing). Offline or any error: silent.
@@ -2708,15 +2702,18 @@ function mergeOld(n, o, sameYear) {
   return { d, gone, old: R.week };
 }
 // What the editor page needs: the timetable, its check, history/, the official days off.
+// An imported timetable's own days off, without those that are only official ones (hol: [{ a, b }]):
+// older timetables (and AIs) copied them, and they come by themselves now. Entries that aren't dates stay.
+function dropOfficial(daysOff, hol) {
+  const days = (a, b) => { const out = []; for (let t = parseYmd(a); ymd(t) <= b; t = addDays(t, 1)) out.push(ymd(t)); return out; };
+  const off = new Set(hol.flatMap(o => days(o.a, o.b)));
+  return daysOff.filter(e => { const a = Array.isArray(e) ? e : [e]; return !isYmd(a[0]) || days(a[0], isYmd(a[1]) ? a[1] : a[0]).some(x => !off.has(x)); });
+}
 function editorPayload(ed = {}) {
   const imp = ed.mode === "import", own = ownTT(), newYear = imp && yearOld();
   const m = imp && own ? mergeOld(ed.d, TT_FULL, !newYear) : null, d = m ? m.d : imp ? ed.d : TT_FULL;
   const hol = HOLIDAYS.daysOff.map(e => Array.isArray(e) ? e : [e]).filter(e => isYmd(e[0]) && offApplies(e, 0)).map(e => ({ a: e[0], b: isYmd(e[1]) ? e[1] : e[0] }));
-  if (imp && Array.isArray(d.daysOff)) { // older timetables (and AIs) copied the official days off: they come by themselves now
-    const off = new Set(), span = (a, b, f) => { for (let t = parseYmd(a); ymd(t) <= b; t = addDays(t, 1)) f(ymd(t)); };
-    hol.forEach(o => span(o.a, o.b, x => off.add(x)));
-    d.daysOff = d.daysOff.filter(e => { const a = Array.isArray(e) ? e : [e]; if (!isYmd(a[0])) return true; let mine = false; span(a[0], isYmd(a[1]) ? a[1] : a[0], x => { if (!off.has(x)) mine = true; }); return mine; });
-  }
+  if (imp && Array.isArray(d.daysOff)) d.daysOff = dropOfficial(d.daysOff, hol);
   return { mode: imp ? "import" : "edit", d, val: validateData(d), msg: ed.msg || "", cities: cityOptions(), city: loadSaved().city || "",
     lastDay: [...Array(13).keys()].map(g => lastDayFor({ meta: { grade: g } })), schema: SCHEMA, // lastDay[grade], [0] = no grade
     page: PAGES + "install/", home: PAGES, sh: !imp && own ? sharedTimetable(TT_FULL) : null, old: m ? m.old : null, gone: m ? m.gone : {}, newYear,
