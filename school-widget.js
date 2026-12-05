@@ -555,11 +555,16 @@ function loadSaved() {
   try { return Object.assign({}, DEFAULTS, readJSON(dataPath("settings.json"))); }
   catch (e) { console.error("Reading settings: " + e); return Object.assign({}, DEFAULTS); }
 }
-function saveSettings(s) {
+// The one way settings are saved: patch (only known keys, checked) on top of the saved ones. SAVED follows,
+// so the rest of this run sees them; S, L and C follow in reload().
+function saveSettings(patch) {
+  const s = cleanSettings(patch);
   try { writeJSON(dataPath("settings.json"), s); }
   catch (e) { console.error("Saving settings: " + e); }
+  Object.assign(SAVED, s);
+  return s;
 }
-// Keeps only known keys with the right types (used for values coming from the Settings page).
+// Keeps only known keys with the right types (values from the Settings page).
 function cleanSettings(d) {
   const out = loadSaved();
   for (const k of Object.keys(DEFAULTS)) {
@@ -1245,7 +1250,7 @@ const cityOptions = () => [""].concat(HOLIDAYS.cities || []).concat(S.city && !(
   .map(c => `<option value="${esc(c)}">${esc(c || L.set.noCity)}</option>`).join("");
 // The calendar page (calendar/ on the website), with this grade and city filled in.
 // The page's city may have just been changed (saved, not yet in S).
-const calendarPage = (city = loadSaved().city) => PAGES + "calendar/?" + [TT && TT.meta && TT.meta.grade ? "grade=" + TT.meta.grade : "", city ? "city=" + encodeURIComponent(city) : "", S.language === "en" ? "lang=en" : ""].filter(Boolean).join("&");
+const calendarPage = (city = SAVED.city) => PAGES + "calendar/?" + [TT && TT.meta && TT.meta.grade ? "grade=" + TT.meta.grade : "", city ? "city=" + encodeURIComponent(city) : "", S.language === "en" ? "lang=en" : ""].filter(Boolean).join("&");
 // A days-off entry's limits ({ grades }, { city }): does it apply to this grade and S.city?
 function offApplies(e, grade) {
   const o = Array.isArray(e) ? e.find(x => x && typeof x === "object") : null;
@@ -1294,10 +1299,9 @@ async function resumeUpdates() {
 // Switching the channel: saved in the settings; from beta back to stable, when this version is
 // newer than stable's, offers "Върни се към X (stable)" (downgrades only on that tap: opts.downgrade).
 async function switchChannel(ch) {
-  const s = loadSaved(); s.channel = ch === "beta" ? "beta" : "stable"; saveSettings(s);
-  S.channel = s.channel;
+  S.channel = saveSettings({ channel: ch }).channel; // anything but "beta" is stable
   const v = await checkForUpdate(true);
-  return { channel: s.channel, latest: v && v.version, back: !!(v && cmpVersion(v.version, VERSION) < 0) };
+  return { channel: S.channel, latest: v && v.version, back: !!(v && cmpVersion(v.version, VERSION) < 0) };
 }
 
 // ───── Days off and tests ─────
@@ -2586,7 +2590,7 @@ async function versionAction(a, v) {
   if (a === "check") return await checkForUpdate(true) ? (updateAvailable() ? "" : X.none) : X.offline;
   if (a === "channel") {
     const r = await switchChannel(v);
-    SAVED.channel = S.channel = r.channel;
+    S.channel = r.channel;
     return X.onChannel(r.channel) + (r.latest ? "" : " " + X.offline);
   }
   if (a === "previous") {
@@ -2714,7 +2718,7 @@ function editorPayload(ed = {}) {
   const m = imp && own ? mergeOld(ed.d, TT_FULL, !newYear) : null, d = m ? m.d : imp ? ed.d : TT_FULL;
   const hol = HOLIDAYS.daysOff.map(e => Array.isArray(e) ? e : [e]).filter(e => isYmd(e[0]) && offApplies(e, 0)).map(e => ({ a: e[0], b: isYmd(e[1]) ? e[1] : e[0] }));
   if (imp && Array.isArray(d.daysOff)) d.daysOff = dropOfficial(d.daysOff, hol);
-  return { mode: imp ? "import" : "edit", d, val: validateData(d), msg: ed.msg || "", cities: cityOptions(), city: loadSaved().city || "",
+  return { mode: imp ? "import" : "edit", d, val: validateData(d), msg: ed.msg || "", cities: cityOptions(), city: SAVED.city || "",
     lastDay: [...Array(13).keys()].map(g => lastDayFor({ meta: { grade: g } })), schema: SCHEMA, // lastDay[grade], [0] = no grade
     page: PAGES + "install/", home: PAGES, sh: !imp && own ? sharedTimetable(TT_FULL) : null, old: m ? m.old : null, gone: m ? m.gone : {}, newYear,
     oldGrade: own ? TT_FULL.meta.grade || 0 : 0, oldHol: HOLIDAYS.missing ? HOLIDAYS.schoolYear.replace("-", "/") : "" };
@@ -3513,9 +3517,9 @@ ${done}${land}<div id="sh"></div><div id="say" hidden></div>
 // for only here (and by the widget once one is picked).
 async function pickCalendar(k) {
   const X = L.set;
-  if (loadSaved()[k]) {
+  if (SAVED[k]) {
     const a = new Alert();
-    a.title = k === "testsCalendar" ? X.tests : X.ownOff; a.message = loadSaved()[k];
+    a.title = k === "testsCalendar" ? X.tests : X.ownOff; a.message = SAVED[k];
     a.addAction(X.calOther); a.addDestructiveAction(X.calOff); a.addCancelAction(L.close);
     const i = await a.presentSheet();
     if (i < 0) return null;
@@ -3530,7 +3534,7 @@ async function pickCalendar(k) {
 async function showView(s, tab, jump, ed) {
   const wv = new WebView();
   let changed = false, busy = Promise.resolve();
-  const apply = d => { saveSettings(cleanSettings(d)); changed = true; };
+  const apply = d => { saveSettings(d); changed = true; };
   // the page's requests run one after another; a failure is logged, never thrown
   const queue = (label, job) => { busy = busy.then(job).catch(e => console.error(label + ": " + e)); return false; };
   wv.shouldAllowRequest = req => {
