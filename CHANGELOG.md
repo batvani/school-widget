@@ -1,8 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.9.1 — 5 Dec 2026
+Накратко: Подреждане на кода и по-сигурно записване: обновяването, програмата и настройките вече не могат да изгубят промяна. Уиджетите и менюто не се променят.
+In short: A code clean-up and safer saving: updates, the timetable and the settings can no longer lose a change. The widgets and the menu don't change.
 
 - **Gone:** the `school-widget-import.txt` file next to the script is no longer read (nothing makes it since the Shortcut was rebuilt). Timetables come in through links, **Постави** and **От файл**.
+- **Safer saving:** every change to `state.json` reads the file fresh and writes it at once, so a widget running at the same time can't undo a backup or a rollback. A saved timetable is written before the history is tidied. Settings are saved one way, so a menu reopened after the editor shows the current settings.
+- **Download:** the script comes from GitHub's latest release (the Shortcut, the install script and the landing page share one address); `version.json` no longer carries the Shortcut's link.
+- **Code:** the menu's page code is a real function like the editor's, and the editor uses the script's own helpers instead of copies; the editor's actions are a table; every size in the ring, link, Lock Screen and error drawing lives in `T` / `C`; the four Lock Screen widgets share one focus.
+- **Tests and tools:** the site is published only after the tests pass and is built by one script (`tools/site-build.js`); new tests for the Settings page; the privacy test also looks for home folders, LAN addresses and email addresses, and shows when it skips the word list.
+- The widgets and the menu are unchanged (tree.js: 18,855 cases).
 
 ## 1.9.0 — 26 Nov 2026
 Накратко: Подреждане преди официалното издание: по-кратък и по-чист код, по-добри тестове и документация. Уиджетите и менюто не се променят. Старите версии (преди 1.9) вече не се поддържат: ако не си избрал календари в Настройки, School Widget не чете никой.
