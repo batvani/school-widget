@@ -5,14 +5,15 @@
 // node tools/test/ai.test.js
 const fs = require("fs"), path = require("path"), assert = require("assert"), { execFileSync } = require("child_process");
 const run = require("../preview/run");
+const { PAGES, GITHUB } = require("../urls");
 const instructions = require("../instructions");
 const ROOT = path.join(__dirname, "..", "..");
 const P = (...a) => path.join(ROOT, ...a);
 const SRC = fs.readFileSync(P("school-widget.js"), "utf8");
 const EX = JSON.parse(fs.readFileSync(P("ai/example.json"), "utf8"));
-const FIX = JSON.parse(fs.readFileSync(P("tools/preview/fixtures/sample-2027.json"), "utf8"));
+const FIX = require("../preview/fixtures").sample2027();
 const INSTALLER = fs.readFileSync(P("ai/install-script.js"), "utf8");
-const RAWJS = "https://github.com/batvani/school-widget/releases/latest/download/school-widget.js";
+const RAWJS = GITHUB + "/releases/latest/download/school-widget.js";
 const T = "2026-11-05T10:20", ME = "/icloud/Инсталатор.js", SW = "/icloud/School Widget.js";
 
 const { test, finish } = require("./harness");
@@ -24,12 +25,20 @@ const { test, finish } = require("./harness");
   await test("ai/INSTRUCTIONS.md and ai/example.json are current (node tools/instructions.js)", async () => {
     assert.deepStrictEqual(await instructions.stale(), []);
   });
+  await test("the repository and Pages addresses written out in ai/encode.py, ai/install-script.js and the landing page are the script's (tools/urls.js)", () => {
+    const rd = f => fs.readFileSync(P(f), "utf8");
+    assert(rd("ai/encode.py").includes(PAGES + "install/"));
+    assert(rd("ai/install-script.js").includes(GITHUB + "/releases/latest/download/school-widget.js"));
+    const land = rd("landing/index.html");
+    for (const u of [GITHUB + "/releases/latest/download/school-widget.js", GITHUB, GITHUB + "/blob/main/CHANGELOG.md"]) assert(land.includes(`href="${u}"`), u);
+    for (const m of land.matchAll(/https:\/\/(?:github\.com|[\w-]+\.github\.io)\/[\w.\/#-]*/g)) assert(m[0].startsWith(GITHUB) || m[0].startsWith(PAGES), m[0]);
+  });
   await test("short enough to paste, version line first, no placeholder or missing part left", async () => {
     const t = fs.readFileSync(P("ai/INSTRUCTIONS.md"), "utf8");
     assert(t.length < instructions.MAX_CHARS, t.length);
     assert(/^School Widget instructions v1 \(\d+ \w+ \d{4}\)\n/.test(t));
     assert(!/\{\{|<!--/.test(t));
-    assert(t.includes("Копирай целия този отговор → School Widget → Внеси програма → Постави") && t.includes("https://batvani.github.io/school-widget/#install"));
+    assert(t.includes("Копирай целия този отговор → School Widget → Внеси програма → Постави") && t.includes(PAGES + "#install"));
     assert(!/TIMETABLE = null|icloud\.com\/shortcuts/.test(t), "no installer with the timetable, no Shortcut: the timetable always goes into an installed School Widget");
   });
   await test("the full prompt (ai/prompt.txt, -en): a few lines, then the whole instructions; START.md points to it", async () => {
@@ -59,7 +68,7 @@ const { test, finish } = require("./harness");
     fs.writeFileSync(tmp, JSON.stringify(FIX));
     const py = execFileSync("python3", ["-I", P("ai/encode.py"), tmp], { encoding: "utf8" }).trim();
     // zlib builds may compress differently: compare what the script reads, not the bytes
-    assert(py.startsWith("https://batvani.github.io/school-widget/install/#z="));
+    assert(py.startsWith(PAGES + "install/#z="));
     assert.deepStrictEqual(A.parseImport(py).data, FIX);
     assert(py.length < 2500, `link ${py.length} characters`);
   });

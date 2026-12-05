@@ -8,7 +8,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["landing/**", "install/**", "ai/**", "calendar/**", "holidays/**", "tools/holidays.js", ".github/workflows/pages.yml"]
+    paths: ["landing/**", "install/**", "ai/**", "calendar/**", "holidays/**", "tools/holidays.js", "tools/site-build.js", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,12 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    secrets:
+      PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -28,15 +33,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: |
-          mkdir _site
-          node tools/holidays.js _site
-          cp calendar/index.html _site/calendar/index.html
-          cp landing/index.html landing/demo.js landing/widgets.js landing/widgets.css landing/page.js _site/
-          cp -r install _site/install
-          cp -r ai _site/ai
-          rm -rf _site/ai/tests
-          touch _site/.nojekyll
+      - run: node tools/site-build.js _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

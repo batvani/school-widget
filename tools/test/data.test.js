@@ -1,7 +1,8 @@
 // Tests for the timetable data: validation, migration, groups, every transport format, inflate,
 // the fingerprint, and loading (the built-in DATA is shown, never saved). node tools/test/data.test.js
 const fs = require("fs"), path = require("path"), zlib = require("zlib"), assert = require("assert");
-const { test, finish, clone, tap } = require("./harness");
+const { test, finish, clone, tap, b64url } = require("./harness");
+const { PAGES } = require("../urls");
 const run = require("../preview/run");
 const ROOT = path.join(__dirname, "..", "..");
 const FIX = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/preview/fixtures/sample.json"), "utf8"));
@@ -20,7 +21,6 @@ async function api(opts = {}) {
 }
 const v1 = d => Object.assign({ meta: { schema: 1 } }, clone(d));
 const codes = list => list.map(i => i.code);
-const b64url = buf => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 // FNV-1a 64 with BigInt, as reference
 function fnvRef(text) {
   let h = 0xcbf29ce484222325n;
@@ -153,10 +153,10 @@ function fnvRef(text) {
   const same = r => { assert(!r.error, JSON.stringify(r.error)); assert.deepStrictEqual(r.data, D); };
   await test("school-widget:z:, :d:, :j:", () => { same(A.parseImport(Z)); same(A.parseImport(Dd)); same(A.parseImport("school-widget:j:" + J)); });
   await test("links: #z=, #d=, ?data=", () => {
-    same(A.parseImport("https://batvani.github.io/school-widget/install/#z=" + Z.slice(16)));
-    same(A.parseImport("https://batvani.github.io/school-widget/install/#d=" + Dd.slice(16)));
+    same(A.parseImport(PAGES + "install/#z=" + Z.slice(16)));
+    same(A.parseImport(PAGES + "install/#d=" + Dd.slice(16)));
     same(A.parseImport("https://open.scriptable.app/run/%D0%A3?data=" + encodeURIComponent(Z)));
-    same(A.parseImport("Ето линка:\nhttps://batvani.github.io/school-widget/install/#z=" + Z.slice(16) + "\nНатисни го."));
+    same(A.parseImport("Ето линка:\n" + PAGES + "install/#z=" + Z.slice(16) + "\nНатисни го."));
   });
   await test("raw JSON, a ```json block, JSON inside an AI answer, the prefix inside text", () => {
     same(A.parseImport(J));
@@ -303,7 +303,7 @@ function fnvRef(text) {
     assert.strictEqual(x.hol().missing, "none");
     const LIST = fs.readFileSync(path.join(ROOT, "holidays/list.json"), "utf8"), asked = [];
     const r = await run(T0, "small", { data: d, holidays: null, expose: o => x = o, net: u => { asked.push(u); return /holidays\.json$/.test(u) ? LIST : null; } });
-    assert(asked.includes("https://batvani.github.io/school-widget/holidays.json"));
+    assert(asked.includes(PAGES + "holidays.json"));
     assert.strictEqual(x.OFF.get("2027-01-31"), "Междусрочна ваканция", "a widget with none downloads them first");
     assert.strictEqual(x.tt().lastDay, "2027-07-02");
     assert.deepStrictEqual(JSON.parse(r.files["/docs/school-widget/holidays.json"]), JSON.parse(LIST));
@@ -320,7 +320,7 @@ function fnvRef(text) {
     const r = await run(T0, "medium", { app: true, data: d, query: { view: "today", tab: "t3" }, settings: { city: "Варна", language: "en" },
       onPresent: async wv => { wv.shouldAllowRequest({ url: "school-widget://data?a=cal" }); await new Promise(r => setTimeout(r, 50)); } });
     assert(/data-x="cal"/.test(r.html));
-    assert.deepStrictEqual(r.opened, ["https://batvani.github.io/school-widget/calendar/?grade=8&city=%D0%92%D0%B0%D1%80%D0%BD%D0%B0&lang=en"]);
+    assert.deepStrictEqual(r.opened, [PAGES + "calendar/?grade=8&city=%D0%92%D0%B0%D1%80%D0%BD%D0%B0&lang=en"]);
   });
   await test("a new install: no calendar is read, no update check, the setup page (not the menu); the name is checked", async () => {
     const urls = [];
@@ -367,13 +367,13 @@ function fnvRef(text) {
     assert(/<select id="city"><option value="">Не е избран<\/option>.*<option value="Варна">/.test(r.html));
   });
   await test("Направи я с AI: the full prompt from the website (BG / EN); offline the short one with the link", async () => {
-    const full = { "https://batvani.github.io/school-widget/ai/prompt.txt": "Здравей!\n\n---\n\nSchool Widget instructions v1 …", "https://batvani.github.io/school-widget/ai/prompt-en.txt": "Hi!\n\n---\n\nSchool Widget instructions v1 …" };
+    const full = { [PAGES + "ai/prompt.txt"]: "Здравей!\n\n---\n\nSchool Widget instructions v1 …", [PAGES + "ai/prompt-en.txt"]: "Hi!\n\n---\n\nSchool Widget instructions v1 …" };
     for (const lang of ["bg", "en"]) {
       const r = await run(T0, "medium", { data: null, app: true, settings: { language: lang }, net: u => full[u] || null, onPresent: tap("school-widget://data?a=prompt") });
-      assert.deepStrictEqual(r.copied, [full["https://batvani.github.io/school-widget/ai/" + (lang === "en" ? "prompt-en.txt" : "prompt.txt")]], lang);
+      assert.deepStrictEqual(r.copied, [full[PAGES + "ai/" + (lang === "en" ? "prompt-en.txt" : "prompt.txt")]], lang);
     }
     const off = await run(T0, "medium", { data: null, app: true, onPresent: tap("school-widget://data?a=prompt") });
-    assert(off.copied[0].includes("https://batvani.github.io/school-widget/ai/INSTRUCTIONS.md"));
+    assert(off.copied[0].includes(PAGES + "ai/INSTRUCTIONS.md"));
   });
   await test("holidays.json: a school year that isn't published yet", async () => {
     let x; await run("2027-09-20T10:20", "small", { expose: o => x = o });

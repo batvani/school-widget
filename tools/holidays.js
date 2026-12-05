@@ -103,7 +103,7 @@ function fnv(s) { let h = 0x811c9dc5; for (const b of Buffer.from(s)) { h ^= b; 
 function feed(doc, cohort, city) {
   const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//School Widget//holidays//BG", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "X-WR-CALNAME:" + esc("Ваканции · School Widget"), "X-WR-TIMEZONE:Europe/Sofia",
-    "X-WR-CALDESC:" + esc(`Официалните почивни дни за випуск ${cohort}${city ? ", " + city : ""}. https://github.com/batvani/school-widget`),
+    "X-WR-CALDESC:" + esc(`Официалните почивни дни за випуск ${cohort}${city ? ", " + city : ""}. ${require("./urls").GITHUB}`),
     "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"];
   for (const y of doc.years) {
     const start = +y.schoolYear.slice(0, 4), grade = 12 - (cohort - start - 1);

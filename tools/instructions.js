@@ -6,7 +6,7 @@
 // the tests and the release workflow run it)
 const fs = require("fs"), path = require("path");
 const ROOT = path.join(__dirname, "..");
-const run = require("./preview/run");
+const run = require("./preview/run"), URLS = require("./urls");
 const P = (...a) => path.join(ROOT, ...a);
 const MAX_CHARS = 15000; // so it can be pasted into a chat
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -60,7 +60,7 @@ async function make() {
   let t = fs.readFileSync(P("tools/ai/INSTRUCTIONS.template.md"), "utf8");
   const fill = { LIMITS: limits(A), YEAR: A.hol().schoolYear.replace("-", "/"), HOLIDAYS: holidays(A.hol()), EXAMPLE: ex.text,
     ENCODE_PY: fs.readFileSync(P("ai/encode.py"), "utf8").trim(),
-    PAGES: "https://batvani.github.io/school-widget/", README: "https://github.com/batvani/school-widget#readme" };
+    PAGES: URLS.PAGES, README: URLS.GITHUB + "#readme" };
   t = t.replace(/\{\{(\w+)\}\}/g, (m, k) => { if (!(k in fill)) throw new Error("unknown placeholder " + m); return fill[k]; });
   t = t.replace(/\n{3,}/g, "\n\n");
   if (t.length > MAX_CHARS) throw new Error(`ai/INSTRUCTIONS.md would be ${t.length} characters, over ${MAX_CHARS}`);

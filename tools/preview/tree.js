@@ -17,9 +17,8 @@ const hash = x => crypto.createHash("sha256").update(typeof x === "string" ? x :
   const fams = ["small", "medium", "large", "accessoryRectangular", "accessoryCircular", "accessoryInline"];
   const lines = [];
   const all = async (mode, lang, t, p) => {
-    process.env.MODE = mode;
     for (const fam of fams) for (const lay of (fam === "medium" ? ["", "layout=day", "layout=list"] : [""])) {
-      const r = await run(t, fam, { settings: { language: lang }, param: [p, lay].filter(Boolean).join(";") });
+      const r = await run(t, fam, { settings: { language: lang }, param: [p, lay].filter(Boolean).join(";"), mode });
       lines.push(`${mode} ${lang} ${t} ${p || "-"} ${fam} ${lay || "-"} ${hash([r.widget, r.logs, r.scheduled.length])}`);
     }
   };
@@ -33,8 +32,7 @@ const hash = x => crypto.createHash("sha256").update(typeof x === "string" ? x :
   }
   for (const mode of ["dark", "light"]) for (const t of ["2026-11-05T10:20", "2026-11-05T15:00", "2026-12-28T10:00", "2026-11-05T10:47", "2026-11-07T11:00", "2026-11-09T10:00", "2026-11-10T12:55", "2027-07-10T10:00", "2026-11-05T07:00"])
     for (const st of [undefined, { linkColors: false }, { linkOutlines: true }, { language: "en", theme: "light" }, { theme: "dark" }]) for (const q of [{ view: "today" }, { view: "today", tab: "t3" }, { view: "today", p: "lang=en" }]) {
-      process.env.MODE = mode;
-      lines.push(`menu ${mode} ${t} ${JSON.stringify(st || {})} ${JSON.stringify(q)} ${hash((await run(t, "medium", { app: true, query: q, settings: st })).html)}`);
+      lines.push(`menu ${mode} ${t} ${JSON.stringify(st || {})} ${JSON.stringify(q)} ${hash((await run(t, "medium", { app: true, query: q, settings: st, mode })).html)}`);
     }
   const sv = await run("2026-11-05T10:20", "medium", { app: true, query: { view: "today", tab: "t4" }, onPresent: wv =>
     wv.shouldAllowRequest({ url: "school-widget://save?d=" + encodeURIComponent(JSON.stringify({ language: "en", remindMinutes: 5, countdown: false, offCalendar: "", theme: "x", linkBox: "q", junk: 1 })) }) });

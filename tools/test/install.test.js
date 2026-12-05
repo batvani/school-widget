@@ -13,13 +13,13 @@ const { chromium } = require("playwright");
 const run = require("../preview/run");
 const { SITE, P, open } = require("./site");
 const PAGE = SITE + "install/";
-const link = t => PAGE + "#z=" + require("zlib").deflateRawSync(Buffer.from(JSON.stringify(t), "utf8"), { level: 9 }).toString("base64url");
+const link = t => PAGE + "#z=" + encodeZ(t);
 const { T: TESTS, expected } = require(P("ai/tests/timetables"));
-const FIX = JSON.parse(fs.readFileSync(P("tools/preview/fixtures/sample-2027.json"), "utf8"));
+const FIX = require("../preview/fixtures").sample2027();
 const TMP = process.env.CLAUDE_JOB_DIR ? path.join(process.env.CLAUDE_JOB_DIR, "tmp") : require("os").tmpdir();
 const OPEN = "https://open.scriptable.app/run/School%20Widget?data=school-widget%3A";
 
-const { test, finish } = require("./harness");
+const { test, finish, encodeZ, encodeD } = require("./harness");
 
 (async () => {
   let A;
@@ -72,7 +72,7 @@ const { test, finish } = require("./harness");
     const f = path.join(TMP, "install-tt.json"); fs.mkdirSync(TMP, { recursive: true }); fs.writeFileSync(f, JSON.stringify(FIX));
     const py = execFileSync("python3", ["-I", P("ai/encode.py"), f], { encoding: "utf8" }).trim();
     assert(py.startsWith(PAGE + "#z="), py.slice(0, 80));
-    for (const h of [hash(py), "#d=" + Buffer.from(JSON.stringify(FIX)).toString("base64url")]) {
+    for (const h of [hash(py), "#d=" + encodeD(FIX)]) {
       const o = await open(browser, PAGE + h);
       const [u] = await o.went();
       assert.deepStrictEqual(A.parseImport(u).data, FIX);

@@ -11,7 +11,8 @@ const fs = require("fs"), path = require("path"), zlib = require("zlib"), { exec
 const { chromium } = require("playwright");
 const run = require("./run"), live = require("./live");
 const ROOT = path.join(__dirname, "../.."), OUT = path.join(__dirname, "out");
-const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/sample-2027.json"), "utf8"));
+const { sample2027, importSample } = require("./fixtures");
+const FIX = sample2027();
 const copy = x => JSON.parse(JSON.stringify(x)), T0 = "2026-11-05T10:20";
 const imgData = f => "data:image/png;base64," + fs.readFileSync(f).toString("base64");
 
@@ -39,10 +40,7 @@ async function liveSet(b, set, screens) {
 const SETS = {
   async editor(b) {
     // an imported timetable with things to look at: an unsure room, a split class, a long name
-    const IMP = copy(FIX);
-    IMP.week["1"][4] = { name: "ПП Информатика", room: "111?" };
-    IMP.week["2"][4] = { name: "Английски / Немски", room: "101 / 102", groups: [{ label: "Английски", name: "Английски език", room: "101" }, { label: "Немски", name: "Немски език", room: "102" }] };
-    IMP.week["3"][5] = { name: "Физическо възпитание и спорт" };
+    const IMP = importSample({ longName: true });
     const imp = { data: null, query: { data: "school-widget:j:" + JSON.stringify(IMP) } }, edit = { data: FIX, query: { view: "1", tab: "t2" } };
     await liveSet(b, "editor", [
       ["1-welcome", { data: null, query: { view: "1" } }, async () => { }],
