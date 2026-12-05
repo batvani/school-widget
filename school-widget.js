@@ -2786,12 +2786,12 @@ async function offerClipboard() {
   a.title = E.clipTitle; a.message = fillP(E.clipLead, [m.class, m.school].filter(Boolean).join(", ") || "—");
   a.addAction(E.clipYes); a.addCancelAction(E.no);
   if (await a.presentAlert() !== 0) return false;
-  await startImport(text);
+  await startImport(r);
   return true;
 }
-// From the app menu or at start (outside the page): check the text, then open the editor.
-async function startImport(text) {
-  const E = L.ed, r = prepareImport(text);
+// At start (outside the page): prepareImport's answer as alerts, or the editor.
+async function startImport(r) {
+  const E = L.ed;
   const say = async (msg, acts = []) => { const a = new Alert(); a.title = E.importTitle; a.message = msg; acts.forEach(x => a.addAction(x)); a.addCancelAction(L.close); return a.presentAlert(); };
   if (r.error) return say(r.error);
   if (r.newer) { if (await say(E.newer, [L.set.v.update]) === 0) await say(await versionAction("install")); return; }
@@ -3584,7 +3584,7 @@ async function main() {
   // a timetable to import: from a link (?data=…), or (a new install) the clipboard.
   // After it, the script ends: no menu to close as well.
   const q = args.queryParameters || {};
-  if (q.data) return startImport(q.data);
+  if (q.data) return startImport(prepareImport(q.data));
   if (setup && !q.view && await offerClipboard()) return;
   if (setup && !q.view) return showView(computeState(NOW), "t1"); // the setup page, not the menu
   // run in Scriptable or opened by tapping the widget: straight to the full-screen menu; once after

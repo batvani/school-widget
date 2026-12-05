@@ -12,7 +12,8 @@ const SRC = fs.readFileSync(P("school-widget.js"), "utf8");
 const EX = JSON.parse(fs.readFileSync(P("ai/example.json"), "utf8"));
 const FIX = JSON.parse(fs.readFileSync(P("tools/preview/fixtures/sample-2027.json"), "utf8"));
 const INSTALLER = fs.readFileSync(P("ai/install-script.js"), "utf8");
-const RAWJS = "https://github.com/batvani/school-widget/releases/latest/download/school-widget.js";
+// the one download address (the latest stable release), as the installer has it; the landing page and the Shortcut steps are checked against it
+const RAWJS = INSTALLER.match(/URL = "([^"]+)"/)[1];
 const T = "2026-11-05T10:20", ME = "/icloud/Инсталатор.js", SW = "/icloud/School Widget.js";
 
 const { test, finish } = require("./harness");
@@ -65,6 +66,10 @@ const { test, finish } = require("./harness");
   });
 
   console.log("install script");
+  await test("one download address: the latest stable release of this repo, also in the Shortcut steps", async () => {
+    assert.strictEqual(RAWJS, `https://github.com/${SRC.match(/const REPO = "([^"]+)"/)[1]}/releases/latest/download/school-widget.js`);
+    assert(fs.readFileSync(P("shortcut/STEPS.md"), "utf8").includes("`" + RAWJS + "`"), "shortcut/STEPS.md");
+  });
   await test("not there yet: downloads School Widget, opens it; School Widget then shows its setup page", async () => {
     const r = await run(T, "small", { src: INSTALLER, filename: ME, app: true, alerts: [0, 0], net: u => u === RAWJS ? SRC : null });
     assert.strictEqual(r.files[SW], SRC);

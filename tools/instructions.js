@@ -1,7 +1,7 @@
 // Makes ai/INSTRUCTIONS.md and ai/example.json from tools/ai/INSTRUCTIONS.template.md
 // and the script itself: the name limits measured with the script's own emWidth / fitSize /
 // nameSpots, the official days off from HOLIDAYS, the demo timetable as the example, and
-// ai/encode.py and ai/install-script.js inline, and the Shortcut's iCloud link from install/index.html.
+// ai/encode.py and ai/install-script.js inline, and the Shortcut's iCloud link from landing/page.js (SHORTCUT_LINK).
 // Usage: node tools/instructions.js [--check]   (--check: exit 1 if the files are out of date;
 // the tests and the release workflow run it)
 const fs = require("fs"), path = require("path");
