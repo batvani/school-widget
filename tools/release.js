@@ -41,7 +41,7 @@ function squash(src, opts = {}) {
   return head.concat(keep).join("\n") + "\n" + code;
 }
 
-// opts: src, changelog, tag ("v1.8.0"), shortcut (the Shortcut's iCloud link) → { versionJson, notesMd, src }
+// opts: src, changelog, tag ("v1.8.0") → { versionJson, notesMd, src }
 function build(opts = {}) {
   const src = opts.src != null ? opts.src : fs.readFileSync(path.join(ROOT, "school-widget.js"), "utf8");
   const changelog = opts.changelog != null ? opts.changelog : fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
@@ -62,7 +62,6 @@ function build(opts = {}) {
   if (errs.length) { const e = new Error("release refused:\n  " + errs.join("\n  ")); e.errors = errs; throw e; }
   const out = opts.squash === false ? src : squash(src);
   const v = { version, schema: Number(sConst ? sConst[1] : idLine[1]), file: "school-widget.js", fingerprint: fnv(out), size: size(out), notes };
-  if (opts.shortcut) v.shortcut = opts.shortcut;
   v.instructions = "1";
   return { versionJson: v, notesMd: `${notes.bg}\n\n${notes.en}\n`, src: out };
 }
@@ -70,7 +69,7 @@ function build(opts = {}) {
 module.exports = { build, squash, fnv, size, notesFor };
 if (require.main === module) {
   try {
-    const r = build({ tag: process.argv[2], shortcut: require("./instructions").shortcutLink() });
+    const r = build({ tag: process.argv[2] });
     const out = path.join(ROOT, "out", "release");
     fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, "school-widget.js"), r.src);

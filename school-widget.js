@@ -195,7 +195,9 @@ function makeColors(theme) {
     // the current class's tint inside a box picture (pictures can't follow Light/Dark Mode)
     tintClassPic: ring(new Color("#30d158", 0.24), new Color("#30d158", 0.32), new Color("#30d158", 0.28)),
     tintBreakPic: ring(new Color("#000000", 0.05), new Color("#ffffff", 0.08), new Color("#8e8e93", 0.14)),
-    lockTrack: new Color("#ffffff", 0.28)
+    lockTrack: new Color("#ffffff", 0.28),
+    // the Lock Screen's text (always white; iOS tints it): the room line, the time line, the round ring's caption on the disc
+    lockMid: new Color("#ffffff", 0.88), lockDim: new Color("#ffffff", 0.72), lockCap: new Color("#000000", 0.75)
   };
 }
 // Lock Screen widgets are always drawn white by iOS (it applies its own style).
@@ -222,12 +224,19 @@ const T = (() => {
     lineH: 1.2, // height of a line of text, × the font size
     hair: 1,    // divider lines
     timeShrink: 2, // a time ("08:00") is this much smaller than the minutes, as it is wider
+    boldDigits: { pad: 0.05, w: 1.06 }, // big bold digits: extra space on their right (× size), wider than emWidth guesses
+    big: { preGap: 5, unitGap: 3, baseline: 0.23 }, // bigValue: "след" | 5 | "40" | 3 | "мин"; small words sit 0.23 × (big − small) up
     pad,
     size: { small: box(155, 155), medium: box(329, 155), large: box(329, 345) },
     ring: {
       row: { d: 22, w: 3, fs: "xs" }, list: { d: 26, w: 3.5, fs: "sm" }, cellCompact: { d: 36, w: 5 }, cell: { d: 40, w: 6 }, hero: { d: 64, w: 8 },
       lockRect: { d: 52, w: 5 }, lockRound: { d: 64, w: 6 },
-      spacedMin: 36 // under this size the number is centred without spacers (ringNumSmall)
+      spacedMin: 36, // under this size the number is centred without spacers (ringNumSmall)
+      // what goes inside a ring, as parts of its size: the period number, an icon; the box text may
+      // use (width, height of the inner circle) per kind and its margin; text never under minFs;
+      // a caption (capFs) and its line height; the class disc's inset (× line width); arc smoothness
+      face: { num: 0.42, icon: 0.44, room: { wide: [0.84, 0.54], two: [0.72, 0.69], square: [0.7, 0.7] }, margin: 18,
+        minFs: 7, fitW: 0.96, lineH: 1.22, capFs: 9, capLineH: 1.25, discInset: 1.45, arcSteps: 180 }
     },
     // Hero cell (small widget, left half of medium): regular, or compact when a note line is needed
     hero: {
@@ -264,12 +273,14 @@ const T = (() => {
     //   between rings · split: the gap in the middle of large's same-room line · stub: the line above
     //   the default medium's first ring when it is linked to the hero's class · dashMin: large uses
     //   dashes when its rings are at least this far apart (6 classes), else the split line (7)
-    link: { line: 1.5, dash: 3.5, dashGap: 2.5, radius: "sm", boxGap: "xxs", roomW: 42, ringDash: [3, 2.5], split: 2, dashMin: 9, stub: 6 },
+    link: { line: 1.5, dash: 3.5, dashGap: 2.5, radius: "sm", boxGap: "xxs", roomW: 42, ringDash: [3, 2.5], split: 2, dashMin: 9, stub: 6,
+      seamDash: [2, 2], seamPhase: 1 }, // seam: the short dashed join where two solid boxes meet
     // Lock Screen (iOS's own style; sizes kept from v1.0)
     lock: {
       name: 15, line: 14, sub: 13, title: 16, ringFs: 24, roundFs: 28, capFs: 10, flag: 11, inline: 13, inlineFlag: 12,
       gap: 8, lineGap: 1, textW: 84, nameHotW: 70, pillR: 5, pillPad: 4, flagGap: 4, holidayFs: 11
     },
+    error: { title: 14, text: 11 }, // the widget shown when the script fails
     // Summer vacation screen (sizes kept from v1.0)
     vac: { iconS: 38, iconL: 50, titleS: 22, titleL: 26, note: 13, gapIcon: 8, gapText: 2,
       pad: { small: [15, 15, 15, 15], medium: [15, 16, 15, 16], large: [16, 16, 15, 16] } }
@@ -1514,7 +1525,7 @@ function ringImage(d, w, p, color, track, disc, ext) {
     if (ext.above) linkPiece(ctx, c, 0, oy, ext.above, true);
     if (ext.below) linkPiece(ctx, c, oy + d, H, ext.below, false);
   }
-  if (disc) { const i = w * 1.45; ctx.setFillColor(disc); ctx.fillEllipse(new Rect(i, i + oy, d - 2 * i, d - 2 * i)); }
+  if (disc) { const i = w * T.ring.face.discInset; ctx.setFillColor(disc); ctx.fillEllipse(new Rect(i, i + oy, d - 2 * i, d - 2 * i)); }
   const circle = () => ctx.strokeEllipse(new Rect(c - r, cy - r, 2 * r, 2 * r));
   ctx.setStrokeColor(track || C.faint);
   ctx.setLineWidth(w);
@@ -1524,7 +1535,7 @@ function ringImage(d, w, p, color, track, disc, ext) {
     if (p >= 0.995) circle();
     else {
       const a0 = -Math.PI / 2, a1 = a0 + 2 * Math.PI * p;
-      ctx.addPath(polyPath(arcPts(c, cy, r, a0, a1, Math.max(6, Math.ceil(180 * p))))); ctx.strokePath();
+      ctx.addPath(polyPath(arcPts(c, cy, r, a0, a1, Math.max(6, Math.ceil(T.ring.face.arcSteps * p))))); ctx.strokePath();
       for (const a of [a0, a1]) // rounded ends
         ctx.fillEllipse(new Rect(c + r * Math.cos(a) - w / 2, cy + r * Math.sin(a) - w / 2, w, w));
     }
@@ -1543,14 +1554,14 @@ function ringStack(parent, o) {
 }
 // Room for text inside the ring: a w × h box fits when w² + h² ≤ (inner diameter)².
 function ringRoom(o, kind) {
-  const D = o.d - 2 * o.w - 2;
-  const [fw, fh] = kind === "wide" ? [0.84, 0.54] : kind === "two" ? [0.72, 0.69] : [0.7, 0.7];
-  return { w: Math.min(D * fw, o.d - 18), h: Math.min(D * fh, o.d - 18) };
+  const F = T.ring.face, D = o.d - 2 * o.w - 2, [fw, fh] = F.room[kind];
+  return { w: Math.min(D * fw, o.d - F.margin), h: Math.min(D * fh, o.d - F.margin) };
 }
 // Font size that fits a box (iOS sometimes cuts text off instead of shrinking it); generous widths.
 function fitFs(text, boxW, boxH, base) {
   const w = emWidth(text, true) || 1;
-  return Math.max(7, Math.floor(Math.min(base, (boxW * 0.96) / w, boxH / 1.22)));
+  const F = T.ring.face;
+  return Math.max(F.minFs, Math.floor(Math.min(base, (boxW * F.fitW) / w, boxH / F.lineH)));
 }
 // A row inside a ring with fn's content between two flexible spacers, so it sits in the middle.
 function ringRow(st, fn) {
@@ -1572,11 +1583,12 @@ function ringPlain(parent, o) {
   return st;
 }
 // A ring with the class's period number inside ("3" = 3rd class).
-// Rings too small for a readable number stay plain.
+// Rings too small for a readable number stay plain. o.fs (a T.fs name) is for small rings only:
+// a bigger ring's number is always sized from the ring.
 function ringNum(parent, o, l) {
   if (!l) return ringPlain(parent, o);
   if (o.d < T.ring.spacedMin) return ringNumSmall(parent, o, l);
-  return ringText(parent, Object.assign({ text: String(l.num), fs: Math.round(o.d * 0.42), textColor: C.text, box: "square" }, o));
+  return ringText(parent, Object.assign({ text: String(l.num), textColor: C.text, box: "square" }, o, { fs: Math.round(o.d * T.ring.face.num) }));
 }
 // Small rings: spacers (at least 8 pt each) would leave no room for the number. A stack
 // with a fixed width that lays out horizontally centres its content on iOS (seen on the
@@ -1598,16 +1610,16 @@ function ringIcon(parent, symName, o) {
   const st = ringStack(parent, o);
   const room = ringRoom(o, "square");
   st.addSpacer();
-  ringRow(st, row => icon(row, symName, Math.floor(Math.min(room.w, o.d * 0.44)), C.text));
+  ringRow(st, row => icon(row, symName, Math.floor(Math.min(room.w, o.d * T.ring.face.icon)), C.text));
   st.addSpacer();
   return st;
 }
 // extra o fields: text, fs (largest size), caption, capTop, capFs, textColor, capColor
 function ringText(parent, o) {
   const st = ringStack(parent, o);
-  const room = ringRoom(o, o.caption ? "two" : (o.box === "square" ? "square" : "wide"));
-  const capFs = o.caption ? Math.min(o.capFs || 9, Math.floor(room.w * 0.96 / emWidth(o.caption))) : 0; // caption fits the ring too
-  const fs = fitFs(o.text, room.w, o.caption ? room.h - capFs * 1.25 : room.h, o.fs);
+  const F = T.ring.face, room = ringRoom(o, o.caption ? "two" : (o.box === "square" ? "square" : "wide"));
+  const capFs = o.caption ? Math.min(o.capFs || F.capFs, Math.floor(room.w * F.fitW / emWidth(o.caption))) : 0; // caption fits the ring too
+  const fs = fitFs(o.text, room.w, o.caption ? room.h - capFs * F.capLineH : room.h, o.fs);
   const cap = () => ringLabel(st, o.caption, Font.semiboldSystemFont(capFs), o.capColor || C.dim);
   st.addSpacer();
   if (o.caption && o.capTop) cap();
@@ -1776,7 +1788,7 @@ function boxImage(o, a, b, links, day, s, f) {
     const q = parts[j + 1];
     if (p.solid && q && q.solid) {
       const yy = y(p.b + 1);
-      for (const xx of [x, x + w]) strokeLine(ctx, [new Point(xx, yy - r), new Point(xx, yy + r)], color(p.b, p.b + 1), K.line, [2, 2], 1);
+      for (const xx of [x, x + w]) strokeLine(ctx, [new Point(xx, yy - r), new Point(xx, yy + r)], color(p.b, p.b + 1), K.line, K.seamDash, K.seamPhase);
     }
   });
   return ctx.getImage();
@@ -1882,7 +1894,7 @@ const ringColor = l => l.hot ? C.ringRed : C.normal;
 function bigValue(row, value, unit, fs, ufs, pre, preOpts = {}) {
   if (preOpts.maxW) {
     const pfs0 = preOpts.size || ufs;
-    const total = emWidth(value) * fs + (unit ? 3 + emWidth(unit) * ufs : 0) + (pre ? 5 + emWidth(pre) * pfs0 : 0);
+    const total = bigWidth(value, unit, pre, fs, ufs, pfs0);
     if (total > preOpts.maxW) {
       const k = preOpts.maxW / total;
       fs = Math.floor(fs * k); ufs = Math.floor(ufs * k);
@@ -1891,14 +1903,17 @@ function bigValue(row, value, unit, fs, ufs, pre, preOpts = {}) {
   }
   row.bottomAlignContent();
   const small = (t, size, o) => txt(baseline(row, fs, size), t, size, Object.assign({ scale: 0.8 }, o));
-  if (pre) { small(pre, preOpts.size || ufs, preOpts); row.addSpacer(5); }
+  if (pre) { small(pre, preOpts.size || ufs, preOpts); row.addSpacer(T.big.preGap); }
   txt(row, value, fs, { font: Font.semiboldSystemFont(fs), scale: 0.6 });
-  if (unit) { row.addSpacer(3); small(unit, ufs, { color: C.dim }); }
+  if (unit) { row.addSpacer(T.big.unitGap); small(unit, ufs, { color: C.dim }); }
 }
+// bigValue's estimated width at these sizes (pfs: the small word before it).
+const bigWidth = (value, unit, pre, fs, ufs, pfs) =>
+  emWidth(value) * fs + (unit ? T.big.unitGap + emWidth(unit) * ufs : 0) + (pre ? T.big.preGap + emWidth(pre) * pfs : 0);
 // A stack for small text of size fs next to a big number of size bigFs, padded to sit on its baseline.
 function baseline(row, bigFs, fs) {
   const st = row.addStack();
-  st.setPadding(0, 0, Math.round(0.23 * (bigFs - fs)), 0);
+  st.setPadding(0, 0, Math.round(T.big.baseline * (bigFs - fs)), 0);
   return st;
 }
 // Upcoming classes: important = full red ring, normal = full grey ring.
@@ -1969,12 +1984,13 @@ function roomBlock(parent, l, width, fs) {
 function roomLines(rb, room, rfs) {
   rightLine(rb, r => {
     noteText(r, L.roomWord, T.fs[T.hero.label]);
-    r.setPadding(0, 0, 0, Math.max(1, Math.round(rfs * 0.05)));
+    r.setPadding(0, 0, 0, Math.max(1, Math.round(rfs * T.boldDigits.pad)));
   });
   rightLine(rb, r => nameText(r, room, rfs, { scale: 0.5 }));
 }
-// density: T.hero.regular / T.hero.compact; chosen by the note when not given.
-function heroCell(parent, s, f, W, density) {
+// o.density: T.hero.regular / T.hero.compact (chosen by the note when not given);
+// o.narrow: a cell too narrow for "след 40 мин" on one line (layout=day).
+function heroCell(parent, s, f, W, { density, narrow = false } = {}) {
   const note = heroNote(f), d = density || (note ? T.hero.compact : T.hero.regular);
   const ring = T.ring[d.ring], tw = W - T.flexMin; // text width: each line ends with a flexible spacer
   const top = hRow(parent);
@@ -1985,7 +2001,7 @@ function heroCell(parent, s, f, W, density) {
   // A narrow cell (layout=day): when "след 40 мин" would have to shrink until its words are
   // smaller than a note, "след" goes on its own line above, if there is no note to make room for.
   const lineW = tw - T.slack;
-  const preAbove = !!density && !note && f.live && !f.isClass && s.minsTo <= 60
+  const preAbove = narrow && !note && f.live && !f.isClass && s.minsTo <= 60
     && Math.floor(T.fs[d.unit] * lineW / bigLineW(s, f, T.fs[d.value], T.fs[d.unit])) < T.fs[d.note];
   if (preAbove) leftLine(parent, r => noteText(r, L.inWord, T.fs[d.note]));
   leftLine(parent, r => bigLine(r, s, f, T.fs[d.value], T.fs[d.unit], lineW, preAbove));
@@ -2023,10 +2039,10 @@ function classRow(parent, it, W, ext) {
   nameText(tc, it.end ? L.end : it.l.short, T.fs[M.name], { color: it.end ? C.dim : nameColor(it.l), scale: 0.8, fitW: tw });
   timeText(tc, it.end ? hm(it.time) : [hm(it.l.start), it.l.room].filter(Boolean).join(" · "), T.fs[M.sub], { scale: 0.8, fitW: tw });
 }
-// hero cell (heroW) | gap | line | gapR | a column for the list (listW), which is returned.
-function heroSplit(w, s, f, heroW, gap, gapR, listW, density) {
+// hero cell (heroW; hero = heroCell's options) | gap | line | gapR | a column for the list (listW), which is returned.
+function heroSplit(w, s, f, heroW, gap, gapR, listW, hero) {
   const row = hRow(w); // centres the list against the full-height hero column
-  heroCell(col(row, heroW), s, f, heroW, density);
+  heroCell(col(row, heroW), s, f, heroW, hero);
   row.addSpacer(gap);
   vDivider(row);
   row.addSpacer(gapR);
@@ -2291,17 +2307,11 @@ function homeMediumDay(w, s) {
   const links = dayLinks(day), idx = day.map((_, i) => i);
   const o = Object.assign({ textW, lead: "time", roomCol: roomColW(day, T.fs[D.row]),
     rowH: miniRowH(M.h - D.slackV - boxGaps(idx, links), day.length, D.rowMax) }, D);
-  linkedRows(heroSplit(w, s, f, D.hero, dg, dg - bleed, textW + 2 * bleed, T.hero.compact), idx, day, links, s, f, o);
+  linkedRows(heroSplit(w, s, f, D.hero, dg, dg - bleed, textW + 2 * bleed, { density: T.hero.compact, narrow: true }), idx, day, links, s, f, o);
 }
 
-// Estimated width of bigLine at full size (the sum bigValue makes; kept in this order, so the
-// rounded results stay exactly as they were).
-function bigLineW(s, f, fs, ufs) {
-  const b = bigParts(s, f, fs);
-  let w = (b.pre ? emWidth(b.pre) * ufs + 5 : 0) + emWidth(b.value) * b.fs;
-  if (b.unit) w = w + 3 + emWidth(b.unit) * ufs;
-  return w;
-}
+// Estimated width of bigLine at full size.
+function bigLineW(s, f, fs, ufs) { const b = bigParts(s, f, fs); return bigWidth(b.value, b.unit, b.pre, b.fs, ufs, ufs); }
 // layout=list: header band | line | the whole day in two columns (period number | name | room).
 //   header: ring | name over a note | (flexible) | big value | "стая" over the room
 // The widget's side margins are smaller by `bleed`; the header and the line get it back as
@@ -2319,7 +2329,7 @@ function homeMediumList(w, s) {
   const valW = Math.min(G.valueMax, Math.ceil(bigLineW(s, f, vfs, ufs)) + T.slack); // widths are estimates
   const rfs = fitSize(l.room, T.fs[G.room], G.roomMax - T.flexMin, true);
   // no room (ФВС): no room block, so the big value sits on the right edge
-  const roomW = !l.room ? 0 : Math.max(Math.ceil(emWidth(L.roomWord) * T.fs[T.hero.label]), Math.ceil(emWidth(l.room) * rfs * 1.06)) + T.flexMin;
+  const roomW = !l.room ? 0 : Math.max(Math.ceil(emWidth(L.roomWord) * T.fs[T.hero.label]), Math.ceil(emWidth(l.room) * rfs * T.boldDigits.w)) + T.flexMin;
   const valueGap = l.room ? T.sp[G.valueGap] : 0;
   const nameW = M.w - ring.d - T.sp[G.ringGap] - T.flexMin - valW - valueGap - roomW;
   const nc = col(hb, nameW);
@@ -2370,13 +2380,21 @@ function lockName(stack, l, size, filled = l.hot, maxW = T.lock.textW) {
 }
 // "Утре" for tomorrow, otherwise the short weekday ("Пн").
 function lockDay(s) { return +s.nextDay === +addDays(s.today, 1) ? L.tomorrow : L.weekdaysShort[s.nextDay.getDay()]; }
+// What the Lock Screen is about: the holidays, the class on now, the next class in a break, or the
+// next school day's first class (after school and on days off).
+function lockFocus(s) {
+  if (s.mode === "vacation") return { kind: "vacation" };
+  if (s.mode === "class") return { kind: "class", l: s.current };
+  if (s.mode === "break") return { kind: "break", l: s.next };
+  return { kind: "off", l: s.nextLessons[0] };
+}
 function lockRingRect(parent, s) {
-  const base = Object.assign({ track: C.lockTrack, color: Color.white(), fs: T.lock.ringFs }, T.ring.lockRect);
+  const f = lockFocus(s), base = Object.assign({ track: C.lockTrack, color: Color.white(), fs: T.lock.ringFs }, T.ring.lockRect);
+  if (f.kind === "vacation") return ringIcon(parent, "sun.max.fill", base);
   // during a class the ring is a solid disc with the minutes cut out of it
-  if (s.mode === "class") return ringText(parent, Object.assign(base, { p: s.progress, text: String(s.minsLeft), disc: Color.white(), textColor: Color.black() }));
-  if (s.mode === "break") return ringText(parent, Object.assign(base, { p: s.progress, text: s.minsTo <= 99 ? String(s.minsTo) : s.next.room }));
-  if (s.mode === "vacation") return ringIcon(parent, "sun.max.fill", base);
-  return ringText(parent, Object.assign(base, { p: 1, color: C.lockTrack, text: s.nextLessons[0].room }));
+  if (f.kind === "class") return ringText(parent, Object.assign(base, { p: s.progress, text: String(s.minsLeft), disc: Color.white(), textColor: Color.black() }));
+  if (f.kind === "break") return ringText(parent, Object.assign(base, { p: s.progress, text: s.minsTo <= 99 ? String(s.minsTo) : f.l.room }));
+  return ringText(parent, Object.assign(base, { p: 1, color: C.lockTrack, text: f.l.room }));
 }
 // Rectangular: ring (minutes, or the room on days off) + 3 short lines,
 // each one a single size so iOS never shrinks half a line.
@@ -2384,40 +2402,37 @@ function lockRect(w, s) {
   w.setPadding(0, 0, 0, 0);
   const row = hRow(w); row.spacing = T.lock.gap;
   lockRingRect(row, s);
-  const col = row.addStack(); col.layoutVertically(); col.spacing = T.lock.lineGap;
-  const mid = new Color("#ffffff", 0.88), dim = new Color("#ffffff", 0.72);
-  const line = fn => leftLine(col, fn);
+  const lines = row.addStack(); lines.layoutVertically(); lines.spacing = T.lock.lineGap;
+  const line = fn => leftLine(lines, fn), f = lockFocus(s), l = f.l;
 
-  if (s.mode === "vacation") {
+  if (f.kind === "vacation") {
     line(r => txt(r, L.vacation, T.lock.title, { weight: "bold", fitW: T.lock.textW }));
-    line(r => txt(r, L.enjoy, T.lock.sub, { color: dim, fitW: T.lock.textW }));
-  } else if (s.mode === "class" || s.mode === "break") {
-    const isClass = s.mode === "class";
-    const l = isClass ? s.current : s.next;
-    line(r => {
-      lockName(r, l, T.lock.name, isClass || l.hot, l.hot && isClass ? T.lock.nameHotW : T.lock.textW);
-      if (l.hot && isClass) { r.addSpacer(T.lock.flagGap); icon(r, "flag.fill", T.lock.flag, Color.white()); } // important class
-    });
-    if (l.room) line(r => txt(r, roomLabel(l.room), T.lock.line, { color: mid, fitW: T.lock.textW }));
-    line(r => txt(r, isClass ? L.until(hm(l.end)) : startsIn(s), T.lock.sub, { color: dim, fitW: T.lock.textW }));
-  } else {
-    const l = s.nextLessons[0];
+    line(r => txt(r, L.enjoy, T.lock.sub, { color: C.lockDim, fitW: T.lock.textW }));
+  } else if (f.kind === "off") {
     // a long holiday name would be tiny here, so it falls back to "Почивен ден"
     const why = offReason(s), status = s.mode === "done" ? L.doneShort : (why && emWidth(why) * T.lock.holidayFs <= T.lock.textW ? why : L.dayOff);
     line(r => txt(r, status, T.lock.name, { fitW: T.lock.textW }));
-    line(r => txt(r, `${lockDay(s)} · ${hm(l.start)}`, T.lock.line, { color: mid, fitW: T.lock.textW }));
+    line(r => txt(r, `${lockDay(s)} · ${hm(l.start)}`, T.lock.line, { color: C.lockMid, fitW: T.lock.textW }));
     line(r => lockName(r, l, T.lock.sub));
+  } else {
+    const isClass = f.kind === "class", flag = l.hot && isClass; // important class: a flag, only during it
+    line(r => {
+      lockName(r, l, T.lock.name, isClass || l.hot, flag ? T.lock.nameHotW : T.lock.textW);
+      if (flag) { r.addSpacer(T.lock.flagGap); icon(r, "flag.fill", T.lock.flag, Color.white()); }
+    });
+    if (l.room) line(r => txt(r, roomLabel(l.room), T.lock.line, { color: C.lockMid, fitW: T.lock.textW }));
+    line(r => txt(r, isClass ? L.until(hm(l.end)) : startsIn(s), T.lock.sub, { color: C.lockDim, fitW: T.lock.textW }));
   }
 }
 // One line above the clock. Important classes get a flag, like flagged items in Reminders.
 function lockInline(w, s) {
   w.setPadding(0, 0, 0, 0);
-  let t, hot = false;
-  if (s.mode === "class") { const l = s.current; hot = l.hot; t = [l.short, l.room, `${s.minsLeft} ${L.min}`].filter(Boolean).join(" · "); }
-  else if (s.mode === "break") { const l = s.next; hot = l.hot; t = [l.short, l.room, startsIn(s)].filter(Boolean).join(" "); }
-  else if (s.mode === "vacation") t = L.vacation;
-  else { const l = s.nextLessons[0]; hot = l.hot; t = `${dayLabel(s.nextDay, s.today, true)} ${hm(l.start)} · ${[l.short, l.room].filter(Boolean).join(" ")}`; }
-  if (hot) {
+  const f = lockFocus(s), l = f.l;
+  const t = f.kind === "vacation" ? L.vacation
+    : f.kind === "class" ? [l.short, l.room, `${s.minsLeft} ${L.min}`].filter(Boolean).join(" · ")
+    : f.kind === "break" ? [l.short, l.room, startsIn(s)].filter(Boolean).join(" ")
+    : `${dayLabel(s.nextDay, s.today, true)} ${hm(l.start)} · ${[l.short, l.room].filter(Boolean).join(" ")}`;
+  if (l && l.hot) {
     const flag = SFSymbol.named("flag.fill");
     flag.applyFont(Font.boldSystemFont(T.lock.inlineFlag));
     const im = w.addImage(flag.image);
@@ -2429,13 +2444,13 @@ function lockInline(w, s) {
 function lockCircular(w, s) {
   // The ring goes straight into the widget: no spacers around it, so it is never squeezed.
   w.setPadding(0, 0, 0, 0);
-  const o = Object.assign({ track: C.lockTrack, color: Color.white(), fs: T.lock.roundFs, capFs: T.lock.capFs }, T.ring.lockRound);
-  if (s.mode === "vacation") return ringIcon(w, "sun.max.fill", o);
+  const f = lockFocus(s), o = Object.assign({ track: C.lockTrack, color: Color.white(), fs: T.lock.roundFs, capFs: T.lock.capFs }, T.ring.lockRound);
+  if (f.kind === "vacation") return ringIcon(w, "sun.max.fill", o);
   // a solid disc only during a class
-  if (s.mode === "class") Object.assign(o, { p: s.progress, text: String(s.minsLeft), caption: L.min,
-    disc: Color.white(), textColor: Color.black(), capColor: new Color("#000000", 0.75) });
-  else if (s.mode === "break") Object.assign(o, { p: s.progress, text: s.next.room, caption: isNumRoom(s.next.room) ? L.roomWord : null, capTop: true });
-  else Object.assign(o, { p: 0, text: s.nextLessons[0].room, caption: lockDay(s).toLowerCase(), capTop: true });
+  if (f.kind === "class") Object.assign(o, { p: s.progress, text: String(s.minsLeft), caption: L.min,
+    disc: Color.white(), textColor: Color.black(), capColor: C.lockCap });
+  else if (f.kind === "break") Object.assign(o, { p: s.progress, text: f.l.room, caption: isNumRoom(f.l.room) ? L.roomWord : null, capTop: true });
+  else Object.assign(o, { p: 0, text: f.l.room, caption: lockDay(s).toLowerCase(), capTop: true });
   ringText(w, o);
 }
 
@@ -2477,8 +2492,8 @@ function fillWidget(w, family, s, lock) {
 function errorWidget(e) {
   const w = new ListWidget();
   w.backgroundColor = C.bgTop;
-  txt(w, L.error, 14, { color: C.red });
-  txt(w, String(e), 11, { color: C.dim, weight: "regular", lines: 6 });
+  txt(w, L.error, T.error.title, { color: C.red });
+  txt(w, String(e), T.error.text, { color: C.dim, weight: "regular", lines: 6 });
   return w;
 }
 

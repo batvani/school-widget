@@ -28,12 +28,12 @@ const refused = (fn, re) => assert.throws(fn, e => re.test(e.message), re);
     }
   });
   await test("this script makes a valid version.json and the release text", async () => {
-    const r = build({ tag: "v" + VER, shortcut: "https://www.icloud.com/shortcuts/0123456789abcdef0123456789abcdef" }), v = r.versionJson;
+    const r = build({ tag: "v" + VER }), v = r.versionJson;
     assert.strictEqual(v.version, VER);
     assert.strictEqual(v.file, "school-widget.js");
     assert.strictEqual(v.schema, A.SCHEMA);
     assert(!("holidays" in v), "the holidays are downloaded, not part of a release (1.8.5)");
-    assert.strictEqual(v.shortcut, "https://www.icloud.com/shortcuts/0123456789abcdef0123456789abcdef");
+    assert(!("shortcut" in v), "nothing reads a Shortcut link from version.json");
     assert(v.notes.bg && v.notes.en);
     assert.strictEqual(r.notesMd, `${v.notes.bg}\n\n${v.notes.en}\n`);
   });
