@@ -219,6 +219,19 @@ async function editCell(page, settle, k, p, f) { await page.click(cell(k, p)); a
     assert.deepStrictEqual(saved(r), FIX);
   });
   const menu = (drive, more = {}) => live(T, Object.assign({ data: FIX, query: { view: "1", tab: "t2" } }, more), async (page, settle) => { await settle(); await drive(page, settle); });
+  await test("Settings (the menu page's own code): a switch and a choice are saved at once; the page's values are read back when it closes", async () => {
+    const r = await live(T, { data: FIX, query: { view: "1", tab: "t4" } }, async (page, settle) => {
+      await settle(); await page.waitForSelector("#linkColors");
+      await page.$eval("#linkColors", el => { el.checked = !el.checked; el.dispatchEvent(new Event("change")); }); await settle();
+      await page.click('#theme [data-v="light"]'); await settle();
+      assert.strictEqual(await page.$eval('#theme [data-v="light"]', b => b.classList.contains("on")), true);
+      await page.evaluate(() => { window.ST.remindMinutes = 7; }); // changed on the page, not sent yet: the read-back after closing saves it
+    });
+    const st = JSON.parse(r.files["/docs/school-widget/settings.json"]);
+    assert.strictEqual(st.theme, "light", "the choice");
+    assert.strictEqual(st.linkColors, false, "the switch");
+    assert.strictEqual(st.remindMinutes, 7, "read back after closing");
+  });
   const H = n => ({ ["/docs/school-widget/history/" + n + ".json"]: JSON.stringify(Object.assign(clone(FIX), { short: { Математика: "М" + n } })) });
   await test("Предишни програми: restore one (that can be undone too), delete one, delete all", async () => {
     const files = Object.assign(H(1763000000000), H(1764000000000));

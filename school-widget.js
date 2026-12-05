@@ -2526,7 +2526,7 @@ async function syncReminders() {
 
 // ════════════════════════ TODAY / WEEK / DAYS OFF / SETTINGS (full screen) ════════════════════════
 const jsonIn = v => JSON.stringify(v).replace(/</g, "\\u003c"); // JSON inside <script>
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function svgRing(d, w, p, color, text, fs, track = "rgba(142,142,147,.3)", textColor = "currentColor") {
   const r = (d - w) / 2, c = 2 * Math.PI * r;
   return `<svg width="${d}" height="${d}" viewBox="0 0 ${d} ${d}"><circle cx="${d / 2}" cy="${d / 2}" r="${r}" fill="none" style="stroke:${track}" stroke-width="${w}"/>` +
@@ -2703,7 +2703,7 @@ function editorPayload(ed = {}) {
     d.daysOff = d.daysOff.filter(e => { const a = Array.isArray(e) ? e : [e]; if (!isYmd(a[0])) return true; let mine = false; span(a[0], isYmd(a[1]) ? a[1] : a[0], x => { if (!off.has(x)) mine = true; }); return mine; });
   }
   return { mode: imp ? "import" : "edit", d, val: validateData(d), msg: ed.msg || "", cities: cityOptions(), city: loadSaved().city || "",
-    ld: HOLIDAYS.lastDay || {}, ld0: `20${HOLIDAYS.schoolYear.slice(-2)}-06-30`,
+    lastDay: [...Array(13).keys()].map(g => lastDayFor({ meta: { grade: g } })), schema: SCHEMA, // lastDay[grade], [0] = no grade
     page: PAGES + "install/", home: PAGES, sh: !imp && own ? sharedTimetable(TT_FULL) : null, old: m ? m.old : null, gone: m ? m.gone : {}, newYear,
     oldGrade: own ? TT_FULL.meta.grade || 0 : 0, oldHol: HOLIDAYS.missing ? HOLIDAYS.schoolYear.replace("-", "/") : "" };
 }
@@ -2813,33 +2813,62 @@ async function startImport(r) {
   if (r.newer) { if (await say(E.newer, [L.set.v.update]) === 0) await say(await versionAction("install")); return; }
   await showView(computeState(NOW), "t1", null, { mode: "import", d: r.d });
 }
+// The menu's own code (Today's row heights, the tabs, Settings). It runs in the WebView (buildHTML puts its
+// text into the page), never in Scriptable. ST: the saved settings, which the page changes and sends back.
+// Scriptable calls window.setCal / setVer and reads window.ST after the page is closed.
+function menuPage(ST, X, jump) {
+// Today: the rows share the height left on the screen (RH_MIN..RH_MAX pt each; rings shrink under RING_SMALL_BELOW); with too many classes the page scrolls
+var RH_MIN=44,RH_MAX=64,RH_DEF=59,RING=42,RING_SMALL=36,RING_SMALL_BELOW=54,FOOT_GAP=20,BOTTOM_INSET=34;
+function fit(){var t=document.getElementById('t1'),rs=t.querySelectorAll('.row'),on=t.classList.contains('on');
+t.style.setProperty('--rh',RH_DEF+'px');t.style.setProperty('--ring',RING+'px');document.documentElement.classList.remove('fit');if(!on||!rs.length||document.body.className)return;
+var f=t.querySelector('.foot'),fh=f?f.getBoundingClientRect().height+FOOT_GAP:0,top=rs[0].getBoundingClientRect().top+scrollY;
+var raw=Math.floor((innerHeight-top-fh-BOTTOM_INSET)/rs.length),h=Math.max(RH_MIN,Math.min(RH_MAX,raw));
+t.style.setProperty('--rh',h+'px');t.style.setProperty('--ring',(h<RING_SMALL_BELOW?RING_SMALL:RING)+'px');document.documentElement.classList.toggle('fit',raw>=RH_MIN)}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button,.pane').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on');scrollTo(0,0);fit()});addEventListener('resize',fit);addEventListener('load',fit);fit();
+// Settings: every change is sent to Scriptable straight away (it intercepts this link).
+var LANG0=ST.language;
+function send(){location.href='school-widget://save?d='+encodeURIComponent(JSON.stringify(ST));var t=document.getElementById('toast');t.classList.add('show');clearTimeout(window._t);window._t=setTimeout(function(){t.classList.remove('show')},1200)}
+function outl(){document.getElementById('linkOutlinesRow').hidden=!ST.linkColors}outl();
+['showReason','countdown','tapView','linkColors','linkOutlines'].forEach(function(k){var el=document.getElementById(k);el.checked=!!ST[k];el.onchange=function(){ST[k]=el.checked;outl();send()}});
+// a calendar is picked in Scriptable (school-widget://cal), which then calls setCal; the city is a list
+function setCal(k,t,id){ST[k]=t;ST[k+'Id']=id;document.getElementById(k).textContent=t||X.calNone}
+['offCalendar','testsCalendar'].forEach(function(k){var el=document.getElementById(k);setCal(k,ST[k]||'',ST[k+'Id']||'');el.onclick=function(){location.href='school-widget://cal?k='+k}});
+var ci=document.getElementById('city');ci.value=ST.city||'';ci.onchange=function(){ST.city=ci.value;send()};
+['language','remindMinutes','theme','linkBox'].forEach(function(k){var box=document.getElementById(k);var mark=function(){box.querySelectorAll('button').forEach(function(b){b.classList.toggle('on',String(ST[k])===b.dataset.v)})};mark();box.querySelectorAll('button').forEach(function(b){b.onclick=function(){ST[k]=k==='remindMinutes'?Number(b.dataset.v):b.dataset.v;mark();if(k==='language')document.getElementById('langNote').hidden=(ST.language===LANG0);send()}})});
+var ver=document.getElementById('ver'),taps=0,tt=0;
+function act(a,v){location.href='school-widget://update?a='+a+(v?'&v='+v:'')}
+function bindVer(){var au=document.getElementById('autoUpdate');au.checked=ST.autoUpdate!==false;au.onchange=function(){ST.autoUpdate=au.checked;send()};
+document.querySelectorAll('#channel button').forEach(function(b){b.classList.toggle('on',(ST.channel||'stable')===b.dataset.v);b.onclick=function(){if((ST.channel||'stable')===b.dataset.v)return;ST.channel=b.dataset.v;bindVer();act('channel',b.dataset.v)}})}
+function setVer(h){ver.innerHTML=h;bindVer()}
+ver.onclick=function(e){var b=e.target.closest('[data-a]');if(b){if(b.dataset.a==='previous'&&!b.dataset.sure){b.dataset.sure=1;b.textContent=X.sure;return}b.textContent=X.working;act(b.dataset.a)}
+if(e.target.id==='vnum'){var n=Date.now();taps=n-tt<1500?taps+1:1;tt=n;if(taps>=5)document.getElementById('chan').hidden=false}};
+bindVer();if(jump==='ver')document.getElementById('verh').scrollIntoView();
+window.ST = ST; window.setCal = setCal; window.setVer = setVer;
+}
 // The editor's own code. It runs in the WebView (buildHTML puts its text into the page), never in
 // Scriptable. P: editorPayload(); E: the page's strings ("%" = a value).
-function edPage(P, E) {
+function edPage(P, E, H) {
+  const { esc, fillP, groupKey } = H; // the script's own helpers, passed in as source
   const $ = id => document.getElementById(id), body = document.body;
-  const h = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const F = (s, ...a) => a.reduce((t, x) => t.replace("%", x), s);
   const CODES = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]; // validateData's cell codes ("Пн5")
   let D = null, V = P.val, city = P.city, cal = false, det = P.mode !== "import", sure = false, stepDone = false, gradeDone = false, saveNext = false, onOk = null, pickN = null;
   const pickWas = {}, skip = new Set();
   const go = (a, o = {}) => { location.href = "school-widget://data?a=" + a + Object.keys(o).map(k => "&" + k + "=" + encodeURIComponent(o[k])).join(""); };
   const chk = () => go("check", { d: JSON.stringify(D) });
   const upd = () => { sure = false; draw(); chk(); };
-  const meta = () => D.meta || (D.meta = { schema: 1 });
-  const key = gs => gs.map(g => g.label).sort().join("|");
+  const meta = () => D.meta || (D.meta = { schema: P.schema });
   const picks = () => meta().groups || {};
-  const shown = e => { const g = e.groups && e.groups[picks()[key(e.groups)]]; return g ? { name: g.name, room: g.room !== undefined ? g.room : e.room, important: g.important !== undefined ? g.important : e.important } : e; };
+  const shown = e => { const g = e.groups && e.groups[picks()[groupKey(e.groups)]]; return g ? { name: g.name, room: g.room !== undefined ? g.room : e.room, important: g.important !== undefined ? g.important : e.important } : e; };
   const short = n => (D.short && D.short[n]) || n;
   const cells = () => Object.keys(D.week).flatMap(k => (D.week[k] || []).map((e, p) => ({ k: +k, p, e })));
   const days = () => [1, 2, 3, 4, 5].concat((D.week[6] || []).length ? [6] : []);
   const names = () => [...new Set(cells().flatMap(c => c.e.groups ? c.e.groups.map(g => g.name) : [c.e.name]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "bg"));
-  const splits = () => { const m = {}; for (const c of cells()) if (c.e.groups) { const k = key(c.e.groups); (m[k] = m[k] || { gs: c.e.groups, at: [] }).at.push(E.wd[c.k] + (c.p + 1)); } return m; };
+  const splits = () => { const m = {}; for (const c of cells()) if (c.e.groups) { const k = groupKey(c.e.groups); (m[k] = m[k] || { gs: c.e.groups, at: [] }).at.push(E.wd[c.k] + (c.p + 1)); } return m; };
   const txt = x => x.text[E.lang] || x.text.bg;
-  const inG = (r, g) => { const [a, b] = String(r).split("-").map(Number); return g >= a && g <= (b || a); };
-  const lastDef = () => { const g = meta().grade; if (g) for (const k in P.ld) if (inG(k, g)) return P.ld[k]; return P.ld0; };
+  const lastDef = () => P.lastDay[meta().grade || 0];
   const fd = s => +s.slice(8) + " " + E.months[+s.slice(5, 7) - 1];
   const sw = (id, label, hint, on) => `<label class="sw"><span>${label}${hint ? `<small>${hint}</small>` : ""}</span><input type="checkbox" id="${id}"${on ? " checked" : ""}></label>`;
-  const field = (id, label, v, type = "text", more = "") => `<label class="field"><span>${label}</span><input id="${id}" type="${type}" value="${h(v)}" ${more}></label>`;
+  const field = (id, label, v, type = "text", more = "") => `<label class="field"><span>${label}</span><input id="${id}" type="${type}" value="${esc(v)}" ${more}></label>`;
   const row = (attr, main, sub) => `<div class="subj" ${attr}><div><b>${main}</b>${sub ? `<small>${sub}</small>` : ""}</div><span class="go">›</span></div>`;
   const wOf = n => V.warnings.filter(x => (x.code === "too_wide" && x.where === n) || (x.code === "same_short" && x.where === short(n)));
   // the import against the old timetable: cells that differ (shown name and room)
@@ -2863,37 +2892,37 @@ function edPage(P, E) {
     const ks = days(), mk = marks();
     let g = `<div class="grid" style="grid-template-columns:34px repeat(${ks.length},1fr)"><div></div>` + ks.map(k => `<div class="dh">${E.wd[k]}</div>`).join("");
     D.bells.forEach((b, p) => {
-      g += `<div class="pn">${p + 1}<span>${h(b[0])}</span></div>`;
+      g += `<div class="pn">${p + 1}<span>${esc(b[0])}</span></div>`;
       for (const k of ks) {
         const e = (D.week[k] || [])[p], s = e && shown(e);
         g += `<div class="cell ec ${mk[k + "," + p] || ""} ${!e ? "empty" : !s.name ? "free" : s.important ? "hot" : ""}" data-k="${k}" data-p="${p}">` +
-          (!e ? "" : !s.name ? `<b>${E.free}</b>` : `<b>${h(short(s.name))}</b><span>${h(s.room || "") || "&nbsp;"}</span>`) + "</div>";
+          (!e ? "" : !s.name ? `<b>${E.free}</b>` : `<b>${esc(short(s.name))}</b><span>${esc(s.room || "") || "&nbsp;"}</span>`) + "</div>";
       }
     });
     return g + "</div>";
   };
-  const groupsHtml = () => Object.entries(splits()).map(([k, o]) => `<div class="gp"><p>${h(o.at.join(", "))}</p><div class="seg" data-g="${h(k)}">${o.gs.map((g, i) => `<button data-i="${i}" class="${picks()[k] === i ? "on" : ""}">${h(g.label)}</button>`).join("")}</div></div>`).join("");
+  const groupsHtml = () => Object.entries(splits()).map(([k, o]) => `<div class="gp"><p>${esc(o.at.join(", "))}</p><div class="seg" data-g="${esc(k)}">${o.gs.map((g, i) => `<button data-i="${i}" class="${picks()[k] === i ? "on" : ""}">${esc(g.label)}</button>`).join("")}</div></div>`).join("");
   function draw() {
     const imp = P.mode === "import", items = V.errors.map(x => [x, "e"]).concat(V.warnings.map(x => [x, ""]));
     const nr = meta().noRoom || [], g = meta().grade;
     const own = (D.daysOff || []).map((e, i) => {
       const a = Array.isArray(e) ? e : [e], b = /^\d{4}-\d\d-\d\d$/.test(a[1]) ? a[1] : a[0];
       const n = a.slice(1).find(x => typeof x === "string" && !/^\d{4}-\d\d-\d\d$/.test(x)) || "";
-      return `<div class="bell"><span class="t2">${fd(a[0])}${b !== a[0] ? " – " + fd(b) : ""}${n ? " · " + h(n) : ""}</span><span class="x" data-x="off" data-i="${i}">⊖</span></div>`;
+      return `<div class="bell"><span class="t2">${fd(a[0])}${b !== a[0] ? " – " + fd(b) : ""}${n ? " · " + esc(n) : ""}</span><span class="x" data-x="off" data-i="${i}">⊖</span></div>`;
     }).join("");
     const gh = groupsHtml(), ch = changes();
     const at = l => l.map(kp => { const [k, p] = kp.split(","); return E.wd[k] + " " + (+p + 1); }).join(", ");
     const gone = Object.keys(P.gone).filter(n => !skip.has(n) && !names().includes(n));
     $("ed").innerHTML = `<h1>${imp ? E.impTitle : E.title}</h1><p class="lead">${imp ? E.impLead : E.editLead}</p>
-      <div class="sum"><span class="chip ok">${F(E.daysN, days().filter(k => (D.week[k] || []).length).length, D.bells.length)}</span>${V.errors.length ? `<span class="chip e">${F(E.errs, V.errors.length)}</span>` : ""}${V.warnings.length ? `<span class="chip w">${F(E.toCheck, V.warnings.length)}</span>` : ""}</div>
+      <div class="sum"><span class="chip ok">${fillP(E.daysN, days().filter(k => (D.week[k] || []).length).length, D.bells.length)}</span>${V.errors.length ? `<span class="chip e">${fillP(E.errs, V.errors.length)}</span>` : ""}${V.warnings.length ? `<span class="chip w">${fillP(E.toCheck, V.warnings.length)}</span>` : ""}</div>
       ${imp && meta().source === "shared" ? `<p class="note2">${E.sharedNote}</p>` : ""}
-      ${pickN ? `<div class="note2 pk">${h(F(E.pickLead, pickN))}<button class="btn main" data-x="pickDone">${E.done}</button></div>` : ""}
-      <h3>${E.aboutYou}</h3><div class="card">${field("grade", E.grade, g || "", "number", 'min="1" max="12" inputmode="numeric"')}<p class="hint">${g ? F(E.lastHint, h(g), fd(lastDef())) : E.gradeHint}</p>${gh ? `<p class="hint" style="margin-top:10px">${E.groups}</p>${gh}` : ""}<label class="field"><span>${E.city}</span><select id="ecity">${P.cities}</select></label><p class="hint">${E.cityHint}</p>${imp ? sw("ecal", E.calSw, E.calSwHint, cal) : ""}</div>
-      <h3>${E.ttHead}</h3>${grid()}${ch.length ? `<h3>${E.changed}</h3><div class="card chg">${ch.slice(0, 8).map(c => `<p><b>${E.wd[c.k]} ${c.p + 1}</b>: ${h(c.y || E.free)} <s>(${h(F(E.was, c.x || E.free))})</s></p>`).join("")}${ch.length > 8 ? `<p>${F(E.more, ch.length - 8)}</p>` : ""}</div>` : ""}
-      ${gone.map(n => `<p class="note2">${h(F(E.gone, n, at(P.gone[n])))} <u data-x="pick" data-n="${h(n)}">${E.pick}</u> · <u data-x="drop" data-n="${h(n)}">${E.drop}</u></p>`).join("")}
-      ${items.length ? `<ol class="wl">${items.map(([x, c]) => `<li class="${c}">${h(txt(x))}</li>`).join("")}</ol>` : ""}
-      <details id="det"${det ? " open" : ""}><summary class="card dsum">${E.details}</summary><h3>${E.subjects}</h3><div class="card">${names().map(n => { const w = wOf(n)[0]; return row(`data-s="${h(n)}"`, h(n), w ? `<span class="wt">${h(txt(w))}</span>` : [short(n) !== n ? F(E.shortIs, h(short(n))) : "", nr.includes(n) ? E.noRoom : ""].filter(Boolean).join(" · ")); }).join("")}</div>
-      <h3>${E.bells}</h3><div class="card">${D.bells.map((b, i) => `<div class="bell"><span class="n">${i + 1}</span><input type="time" data-b="${i},0" value="${h(b[0])}"><span>–</span><input type="time" data-b="${i},1" value="${h(b[1])}">${i && i === D.bells.length - 1 ? `<span class="x" data-x="bell">⊖</span>` : ""}</div>`).join("")}<div class="bell add" data-x="addBell">${E.addBell}</div></div>
+      ${pickN ? `<div class="note2 pk">${esc(fillP(E.pickLead, pickN))}<button class="btn main" data-x="pickDone">${E.done}</button></div>` : ""}
+      <h3>${E.aboutYou}</h3><div class="card">${field("grade", E.grade, g || "", "number", 'min="1" max="12" inputmode="numeric"')}<p class="hint">${g ? fillP(E.lastHint, esc(g), fd(lastDef())) : E.gradeHint}</p>${gh ? `<p class="hint" style="margin-top:10px">${E.groups}</p>${gh}` : ""}<label class="field"><span>${E.city}</span><select id="ecity">${P.cities}</select></label><p class="hint">${E.cityHint}</p>${imp ? sw("ecal", E.calSw, E.calSwHint, cal) : ""}</div>
+      <h3>${E.ttHead}</h3>${grid()}${ch.length ? `<h3>${E.changed}</h3><div class="card chg">${ch.slice(0, 8).map(c => `<p><b>${E.wd[c.k]} ${c.p + 1}</b>: ${esc(c.y || E.free)} <s>(${esc(fillP(E.was, c.x || E.free))})</s></p>`).join("")}${ch.length > 8 ? `<p>${fillP(E.more, ch.length - 8)}</p>` : ""}</div>` : ""}
+      ${gone.map(n => `<p class="note2">${esc(fillP(E.gone, n, at(P.gone[n])))} <u data-x="pick" data-n="${esc(n)}">${E.pick}</u> · <u data-x="drop" data-n="${esc(n)}">${E.drop}</u></p>`).join("")}
+      ${items.length ? `<ol class="wl">${items.map(([x, c]) => `<li class="${c}">${esc(txt(x))}</li>`).join("")}</ol>` : ""}
+      <details id="det"${det ? " open" : ""}><summary class="card dsum">${E.details}</summary><h3>${E.subjects}</h3><div class="card">${names().map(n => { const w = wOf(n)[0]; return row(`data-s="${esc(n)}"`, esc(n), w ? `<span class="wt">${esc(txt(w))}</span>` : [short(n) !== n ? fillP(E.shortIs, esc(short(n))) : "", nr.includes(n) ? E.noRoom : ""].filter(Boolean).join(" · ")); }).join("")}</div>
+      <h3>${E.bells}</h3><div class="card">${D.bells.map((b, i) => `<div class="bell"><span class="n">${i + 1}</span><input type="time" data-b="${i},0" value="${esc(b[0])}"><span>–</span><input type="time" data-b="${i},1" value="${esc(b[1])}">${i && i === D.bells.length - 1 ? `<span class="x" data-x="bell">⊖</span>` : ""}</div>`).join("")}<div class="bell add" data-x="addBell">${E.addBell}</div></div>
       <h3>${E.off}</h3><div class="card"><p class="hint" style="margin-top:10px">${E.official}</p>${own}<div class="bell add" data-x="addOff">${E.addOff}</div></div></details>
       <div class="bar"><button class="btn" data-x="cancel">${E.cancel}</button><button class="btn main" data-x="save" id="sv">${sure ? E.saveAnyway : E.save}</button></div>`;
     $("ecity").value = city;
@@ -2913,12 +2942,12 @@ function edPage(P, E) {
   const flag = (o, k, v) => { if (v) o[k] = v; else delete o[k]; };
   function cellSheet(k, p) {
     const day = D.week[k] || [], e = day[p] || { name: "" }, t = D.bells[p];
-    const list = `<datalist id="nl">${names().map(n => `<option value="${h(n)}">`).join("")}</datalist>`;
+    const list = `<datalist id="nl">${names().map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
     const html = e.groups
-      ? e.groups.map((g, i) => `<div class="card in">${field("gn" + i, h(g.label), g.name, "text", 'list="nl"')}${field("gr" + i, E.room, g.room !== undefined ? g.room : e.room || "")}</div>`).join("") + `<div class="card in">${sw("ci", E.important, E.importantHint, e.important)}</div>`
+      ? e.groups.map((g, i) => `<div class="card in">${field("gn" + i, esc(g.label), g.name, "text", 'list="nl"')}${field("gr" + i, E.room, g.room !== undefined ? g.room : e.room || "")}</div>`).join("") + `<div class="card in">${sw("ci", E.important, E.importantHint, e.important)}</div>`
       : `<div class="card in"><div id="cf"${!e.name && p < day.length ? " hidden" : ""}>${field("cn", E.subject, e.name, "text", 'list="nl" autocomplete="off"')}${field("cr", E.room, e.room || "")}${sw("ci", E.important, E.importantHint, e.important)}</div>${sw("cz", E.freeP, "", !e.name && p < day.length)}</div>` +
-        (e.name ? `<div class="seg" id="sc"><button class="on" data-v="one">${E.onlyCell}</button><button data-v="all">${h(F(E.allOf, e.name))}</button></div>` : "");
-    sheet(F(E.cellTitle, E.wdFull[k], p + 1, t ? t[0] : ""), html + list, () => {
+        (e.name ? `<div class="seg" id="sc"><button class="on" data-v="one">${E.onlyCell}</button><button data-v="all">${esc(fillP(E.allOf, e.name))}</button></div>` : "");
+    sheet(fillP(E.cellTitle, E.wdFull[k], p + 1, t ? t[0] : ""), html + list, () => {
       while (day.length < p) day.push({ name: "" });
       if (e.groups) {
         e.groups.forEach((g, i) => { g.name = val("gn" + i) || g.name; flag(g, "room", val("gr" + i)); });
@@ -2938,8 +2967,8 @@ function edPage(P, E) {
     });
   }
   function subjSheet(n) {
-    sheet(h(n), `<div class="card in">${field("sn", E.name, n)}${field("ss", E.shortName, (D.short || {})[n] || "", "text", `placeholder="${h(n)}"`)}${field("st", E.tinyName, (D.tiny || {})[n] || "")}${sw("sr", E.noRoom, "", (meta().noRoom || []).includes(n))}</div>` +
-      wOf(n).map(w => `<p class="hint wt">${h(txt(w))}</p>`).join(""), () => {
+    sheet(esc(n), `<div class="card in">${field("sn", E.name, n)}${field("ss", E.shortName, (D.short || {})[n] || "", "text", `placeholder="${esc(n)}"`)}${field("st", E.tinyName, (D.tiny || {})[n] || "")}${sw("sr", E.noRoom, "", (meta().noRoom || []).includes(n))}</div>` +
+      wOf(n).map(w => `<p class="hint wt">${esc(txt(w))}</p>`).join(""), () => {
       const nn = val("sn") || n;
       if (nn !== n) rename(n, nn);
       for (const [m, id] of [["short", "ss"], ["tiny", "st"]]) { const v = val(id); D[m] = D[m] || {}; if (v && v !== nn) D[m][nn] = v; else delete D[m][nn]; }
@@ -2955,7 +2984,7 @@ function edPage(P, E) {
     }
     if (P.mode === "import" && P.newYear && !gradeDone) {
       const g = meta().grade, g0 = g && g !== P.oldGrade ? g : Math.min(12, (P.oldGrade || g || 0) + 1);
-      return sheet(E.gradeQ, `<p class="lead">${E.gradeLead}</p><div class="step"><button class="btn" data-z="-1">−</button><b id="gv">${h(g0)}</b><button class="btn" data-z="1">+</button></div>${P.oldHol ? `<p class="note2">${h(F(E.oldHol, P.oldHol))}</p>` : ""}`,
+      return sheet(E.gradeQ, `<p class="lead">${E.gradeLead}</p><div class="step"><button class="btn" data-z="-1">−</button><b id="gv">${esc(g0)}</b><button class="btn" data-z="1">+</button></div>${P.oldHol ? `<p class="note2">${esc(fillP(E.oldHol, P.oldHol))}</p>` : ""}`,
         () => { meta().grade = +$("gv").textContent; gradeDone = saveNext = true; chk(); return false; }, E.cont);
     }
     if (V.warnings.length && !sure) { sure = true; $("sv").textContent = E.saveAnyway; return; }
@@ -2968,7 +2997,7 @@ function edPage(P, E) {
   };
   window.say = (t, b) => {
     const s = $("say");
-    s.innerHTML = h(t) + (b ? `<button class="btn main">${h(b.t)}</button>` : "");
+    s.innerHTML = esc(t) + (b ? `<button class="btn main">${esc(b.t)}</button>` : "");
     s.hidden = false; clearTimeout(window._say); window._say = setTimeout(() => { s.hidden = true; }, b ? 12000 : 4500);
     s.onclick = e => { s.hidden = true; if (b && e.target.tagName === "BUTTON") { document.querySelector('.tabs [data-t="t4"]').click(); $("verh").scrollIntoView(); act(b.a); } };
   };
@@ -3113,7 +3142,7 @@ function edPage(P, E) {
     if (x === "link") return shareLink().then(u => go("share", { u }));
     if (x === "qr") return shareLink().then(u => {
       const svg = u.length <= 2000 && qrSvg(u), w = P.sh.week, n = Object.keys(w).filter(k => (w[k] || []).some(e => e.name || e.groups)).length;
-      sheet(E.qrTitle, `<p class="lead">${E.qrLead}</p>${svg || `<p class="note2">${E.qrBig}</p>`}<p class="hint" style="text-align:center">${h((P.sh.meta.class ? P.sh.meta.class + " · " : "") + F(E.daysN, n, P.sh.bells.length))}</p>`, null, null, E.close);
+      sheet(E.qrTitle, `<p class="lead">${E.qrLead}</p>${svg || `<p class="note2">${E.qrBig}</p>`}<p class="hint" style="text-align:center">${esc((P.sh.meta.class ? P.sh.meta.class + " · " : "") + fillP(E.daysN, n, P.sh.bells.length))}</p>`, null, null, E.close);
     });
     if (x === "cancel") { if (P.mode === "import") return go("cancel"); body.classList.remove("ed"); $("sh").innerHTML = ""; return; }
     if (x === "save") return save();
@@ -3456,41 +3485,15 @@ ${S.theme === "dark" ? "" : `@media ${S.theme === "light" ? "all" : "(prefers-co
 .bar{background:linear-gradient(rgba(242,242,247,0),#f2f2f7 30%)}.sheet,.gp,#say{background:#fff}.subj,.bell{border-color:rgba(0,0,0,.08)}.subj small,.bell .n{color:rgba(60,60,67,.6)}.grab{background:#d1d1d6}}`}
 </style></head><body class="${ed.mode === "import" ? "ed" : ed.done ? "done" : land ? "land" : ""}">
 ${done}${land}<div id="sh"></div><div id="say" hidden></div>
-<div class="hd"><h1 style="font-size:${dateFs}px">${dateHead}</h1><button class="shr" data-x="app" aria-label="${esc(L.shareApp)}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3.5v11M7.8 7.4 12 3.2l4.2 4.2M8.5 10.5H6.8A1.8 1.8 0 0 0 5 12.3v6.4a1.8 1.8 0 0 0 1.8 1.8h10.4a1.8 1.8 0 0 0 1.8-1.8v-6.4a1.8 1.8 0 0 0-1.8-1.8h-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div class="hd"><h1 style="font-size:${dateFs}px">${dateHead}</h1><button class="shr" data-x="app" aria-label="${esc(L.shareApp)}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${BAR_ICON.share}</svg></button></div>
 <div class="tabs">${tabs.map(t => `<button class="${t[0] === on ? "on" : ""}" data-t="${t[0]}">${t[1]}</button>`).join("")}</div>
 <div class="pane ${on === "t1" ? "on" : ""}" id="t1">${today}</div>
 <div class="pane ${on === "t2" ? "on" : ""}" id="t2">${newYearDue() ? wcard(E.newYear, E.newYearLead, "names", E.copyNames, `<div class="btns"><button class="btn" data-x="later">${E.later}</button></div>`) : ""}${grid}${iconBar}${impBtns}<div id="ed"></div></div>
 <div class="pane ${on === "t3" ? "on" : ""}" id="t3">${cd}${offList}<div class="btns"><button class="btn" data-x="cal">${E.addCal}</button></div></div>
 <div class="pane ${on === "t4" ? "on" : ""}" id="t4">${settingsPane()}</div>
 <script>
-// Today: the rows share the height left on the screen (RH_MIN..RH_MAX pt each; rings shrink under RING_SMALL_BELOW); with too many classes the page scrolls
-var RH_MIN=44,RH_MAX=64,RH_DEF=59,RING=42,RING_SMALL=36,RING_SMALL_BELOW=54,FOOT_GAP=20,BOTTOM_INSET=34;
-function fit(){var t=document.getElementById('t1'),rs=t.querySelectorAll('.row'),on=t.classList.contains('on');
-t.style.setProperty('--rh',RH_DEF+'px');t.style.setProperty('--ring',RING+'px');document.documentElement.classList.remove('fit');if(!on||!rs.length||document.body.className)return;
-var f=t.querySelector('.foot'),fh=f?f.getBoundingClientRect().height+FOOT_GAP:0,top=rs[0].getBoundingClientRect().top+scrollY;
-var raw=Math.floor((innerHeight-top-fh-BOTTOM_INSET)/rs.length),h=Math.max(RH_MIN,Math.min(RH_MAX,raw));
-t.style.setProperty('--rh',h+'px');t.style.setProperty('--ring',(h<RING_SMALL_BELOW?RING_SMALL:RING)+'px');document.documentElement.classList.toggle('fit',raw>=RH_MIN)}
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button,.pane').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on');scrollTo(0,0);fit()});addEventListener('resize',fit);addEventListener('load',fit);fit();
-// Settings: every change is sent to Scriptable straight away (it intercepts this link).
-var ST=${jsonIn(SAVED)};
-var LANG0=ST.language;
-function send(){location.href='school-widget://save?d='+encodeURIComponent(JSON.stringify(ST));var t=document.getElementById('toast');t.classList.add('show');clearTimeout(window._t);window._t=setTimeout(function(){t.classList.remove('show')},1200)}
-function outl(){document.getElementById('linkOutlinesRow').hidden=!ST.linkColors}outl();
-['showReason','countdown','tapView','linkColors','linkOutlines'].forEach(function(k){var el=document.getElementById(k);el.checked=!!ST[k];el.onchange=function(){ST[k]=el.checked;outl();send()}});
-// a calendar is picked in Scriptable (school-widget://cal), which then calls setCal; the city is a list
-function setCal(k,t,id){ST[k]=t;ST[k+'Id']=id;document.getElementById(k).textContent=t||${JSON.stringify(L.set.calNone)}}
-['offCalendar','testsCalendar'].forEach(function(k){var el=document.getElementById(k);setCal(k,ST[k]||'',ST[k+'Id']||'');el.onclick=function(){location.href='school-widget://cal?k='+k}});
-var ci=document.getElementById('city');ci.value=ST.city||'';ci.onchange=function(){ST.city=ci.value;send()};
-['language','remindMinutes','theme','linkBox'].forEach(function(k){var box=document.getElementById(k);var mark=function(){box.querySelectorAll('button').forEach(function(b){b.classList.toggle('on',String(ST[k])===b.dataset.v)})};mark();box.querySelectorAll('button').forEach(function(b){b.onclick=function(){ST[k]=k==='remindMinutes'?Number(b.dataset.v):b.dataset.v;mark();if(k==='language')document.getElementById('langNote').hidden=(ST.language===LANG0);send()}})});
-var ver=document.getElementById('ver'),taps=0,tt=0;
-function act(a,v){location.href='school-widget://update?a='+a+(v?'&v='+v:'')}
-function bindVer(){var au=document.getElementById('autoUpdate');au.checked=ST.autoUpdate!==false;au.onchange=function(){ST.autoUpdate=au.checked;send()};
-document.querySelectorAll('#channel button').forEach(function(b){b.classList.toggle('on',(ST.channel||'stable')===b.dataset.v);b.onclick=function(){if((ST.channel||'stable')===b.dataset.v)return;ST.channel=b.dataset.v;bindVer();act('channel',b.dataset.v)}})}
-function setVer(h){ver.innerHTML=h;bindVer()}
-ver.onclick=function(e){var b=e.target.closest('[data-a]');if(b){if(b.dataset.a==='previous'&&!b.dataset.sure){b.dataset.sure=1;b.textContent=${JSON.stringify(L.set.v.sure)};return}b.textContent=${JSON.stringify(L.set.v.working)};act(b.dataset.a)}
-if(e.target.id==='vnum'){var n=Date.now();taps=n-tt<1500?taps+1:1;tt=n;if(taps>=5)document.getElementById('chan').hidden=false}};
-(${edPage})(${jsonIn(editorPayload(ed))}, ${jsonIn(Object.assign({ lang: S.language, months: L.months, wd: [""].concat(L.weekdaysShort.slice(1)), wdFull: [""].concat(L.weekdays.slice(1).map(cap)), city: L.set.city, cityHint: L.set.cityHint }, E))});
-bindVer();if(${JSON.stringify(jump || "")}==='ver')document.getElementById('verh').scrollIntoView();
+(${menuPage})(${jsonIn(SAVED)}, ${jsonIn({ calNone: L.set.calNone, sure: L.set.v.sure, working: L.set.v.working })}, ${jsonIn(jump || "")});
+(${edPage})(${jsonIn(editorPayload(ed))}, ${jsonIn(Object.assign({ lang: S.language, months: L.months, wd: [""].concat(L.weekdaysShort.slice(1)), wdFull: [""].concat(L.weekdays.slice(1).map(cap)), city: L.set.city, cityHint: L.set.cityHint }, E))}, { esc: ${esc}, fillP: ${fillP}, groupKey: ${groupKey} });
 </script>
 </body></html>`;
 }
