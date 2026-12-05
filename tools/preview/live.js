@@ -1,6 +1,6 @@
 // The menu page live in Chromium, with the real script behind it (run.js under the mock): the
 // page's school-widget:// links go to the script's shouldAllowRequest, and the script's loadHTML /
-// evaluateJavaScript go to the page. Used by tools/test/editor.test.js and editor.js (renders).
+// evaluateJavaScript go to the page. Used by tools/test/editor.test.js, share.test.js, release.test.js, shots.js and compare-build.js.
 // live(time, runOpts, drive, { scheme }) → run()'s result; drive(page, settle) taps the page.
 const run = require("./run");
 const { chromium } = require("playwright");
