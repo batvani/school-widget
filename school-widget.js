@@ -349,7 +349,7 @@ const STRINGS = {
     brokenMsgNoHistory: "Сега се показва програмата от кода. Няма по-стара запазена програма за възстановяване.",
     // the timetable editor and import (1.6.0); "%" is filled in by the page
     ed: {
-      edit: "Промени програмата", capEdit: "Промени", capImport: "Внеси", capHist: "Предишни", capShare: "Сподели", title: "Програма", impTitle: "Провери програмата", importTitle: "Внасяне на програма",
+      capEdit: "Промени", capImport: "Внеси", capHist: "Предишни", capShare: "Сподели", title: "Програма", impTitle: "Провери програмата", importTitle: "Внасяне на програма",
       impLead: "Докосни клетка, за да я поправиш. Нищо не е запазено, докато не натиснеш „Запази“.", editLead: "Докосни клетка, за да я промениш.",
       daysN: "% дни · % часа", toCheck: "% за проверка", errs: "грешки: %", free: "свободен",
       cancel: "Отказ", save: "Запази", saveAnyway: "Запази все пак", done: "Готово", cont: "Продължи",
@@ -461,7 +461,7 @@ const STRINGS = {
     brokenTitle: "The saved timetable is damaged", brokenMsg: "The timetable from the code is shown for now. Restore the last saved timetable?",
     brokenMsgNoHistory: "The timetable from the code is shown for now. There is no older saved timetable to restore.",
     ed: {
-      edit: "Edit the timetable", capEdit: "Edit", capImport: "Import", capHist: "Earlier", capShare: "Share", title: "Timetable", impTitle: "Check the timetable", importTitle: "Import a timetable",
+      capEdit: "Edit", capImport: "Import", capHist: "Earlier", capShare: "Share", title: "Timetable", impTitle: "Check the timetable", importTitle: "Import a timetable",
       impLead: "Tap a cell to fix it. Nothing is saved until you tap Save.", editLead: "Tap a cell to change it.",
       daysN: "% days · % periods", toCheck: "% to check", errs: "errors: %", free: "free",
       cancel: "Cancel", save: "Save", saveAnyway: "Save anyway", done: "Done", cont: "Continue",
@@ -618,6 +618,9 @@ const HISTORY_KEEP = 5;
 // state.json: the self-update's state, plus small notes (the broken file already logged, the last holidays check).
 function readState() { try { return readJSON(dataPath("state.json")) || {}; } catch (e) { return {}; } }
 function writeState(st) { try { writeJSON(dataPath("state.json"), st); } catch (e) { console.error("Saving state: " + e); } }
+// Every change to state.json: read it fresh, change it, write it, with no await in between, so a
+// widget run writing meanwhile (backups, the rollback marker) is never overwritten by an old copy.
+function patchState(fn) { const st = readState(); fn(st); writeState(st); }
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // FNV-1a, 64 bit, over the UTF-8 bytes of the text with \n line endings; 16 hex digits.
@@ -816,12 +819,12 @@ function parseImport(input) {
 }
 
 // ───── Data format: schema conversion, groups, checks ─────
-// schema 0 = a bare DATA without meta (the 1.4.x format). Each later schema adds one step here.
+// A timetable typed by hand may have no meta or no schema: it gets this version's. A later schema adds one step here.
 function migrate(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return d;
   d = clone(d);
-  if (!d.meta || typeof d.meta !== "object") d.meta = { schema: 1, source: "adopted" };
-  else if (d.meta.schema === undefined || d.meta.schema === 0) d.meta.schema = 1;
+  if (!d.meta || typeof d.meta !== "object") d.meta = { schema: SCHEMA };
+  else if (d.meta.schema === undefined || d.meta.schema === 0) d.meta.schema = SCHEMA;
   // the grade comes from shared links and files, and the editor's page shows it: a whole number 1–12 or nothing
   if (d.meta.grade !== undefined) { const g = Number(d.meta.grade); if (Number.isInteger(g) && g >= 1 && g <= 12) d.meta.grade = g; else delete d.meta.grade; }
   return d;
@@ -1000,18 +1003,20 @@ const TINFO = {};   // how it was loaded: source "file" | "builtin" | "broken"; 
 const historyFiles = hd => FileManager.local().fileExists(hd) ? FileManager.local().listContents(hd).filter(n => /^\d+\.json$/.test(n)).sort((a, b) => parseInt(b) - parseInt(a)) : [];
 // Saves a timetable as data.json; the one it replaces goes to history/ (the last HISTORY_KEEP, no two the same).
 // from: the history file being restored, which leaves the history (it is the current one now).
+// Order: the current one copied to history/, then data.json, and only then history/ tidied, so a
+// failed write never costs a copy.
 function saveTimetable(d, from) {
-  const fm = FileManager.local(), p = dataPath("data.json"), hd = dataPath("history"), key = t => { try { return JSON.stringify(JSON.parse(t)); } catch (e) { return t; } };
-  if (from && fm.fileExists(fm.joinPath(hd, from))) fm.remove(fm.joinPath(hd, from));
-  if (fm.fileExists(p) && key(fm.readString(p)) !== JSON.stringify(d)) {
-    ensureDir(hd);
-    const cur = fm.readString(p), seen = new Set([key(cur), JSON.stringify(d)]);
-    fm.writeString(fm.joinPath(hd, `${Date.now()}.json`), cur);
-    // older copies equal to another one go; then only the newest HISTORY_KEEP stay
-    historyFiles(hd).slice(1).forEach(n => { const k = key(fm.readString(fm.joinPath(hd, n))); if (seen.has(k)) fm.remove(fm.joinPath(hd, n)); else seen.add(k); });
-    historyFiles(hd).slice(HISTORY_KEEP).forEach(n => fm.remove(fm.joinPath(hd, n)));
-  }
+  const fm = FileManager.local(), p = dataPath("data.json"), hd = dataPath("history"), at = n => fm.joinPath(hd, n);
+  const key = t => { try { return JSON.stringify(JSON.parse(t)); } catch (e) { return t; } };
+  const cur = fm.fileExists(p) ? fm.readString(p) : null, replaced = cur != null && key(cur) !== JSON.stringify(d);
+  if (replaced) { ensureDir(hd); fm.writeString(at(`${Date.now()}.json`), cur); }
   writeJSON(p, d);
+  if (from && fm.fileExists(at(from))) fm.remove(at(from));
+  if (!replaced) return;
+  // older copies equal to another one go; then only the newest HISTORY_KEEP stay
+  const seen = new Set([key(cur), JSON.stringify(d)]);
+  historyFiles(hd).slice(1).forEach(n => { const k = key(fm.readString(at(n))); if (seen.has(k)) fm.remove(at(n)); else seen.add(k); });
+  historyFiles(hd).slice(HISTORY_KEEP).forEach(n => fm.remove(at(n)));
 }
 // The newest timetable in history/ that loads without errors, or null.
 function lastGoodHistory() {
@@ -1040,9 +1045,9 @@ function loadTimetable() {
       TINFO.source = "file";
     } catch (e) {
       d = null; TINFO.source = "broken"; TINFO.error = String(e.message || e);
-      if (st.brokenLogged !== TINFO.error) { console.error("Reading the timetable: " + TINFO.error); st.brokenLogged = TINFO.error; writeState(st); }
+      if (st.brokenLogged !== TINFO.error) { console.error("Reading the timetable: " + TINFO.error); patchState(x => { x.brokenLogged = TINFO.error; }); }
     }
-    if (d && st.brokenLogged) { delete st.brokenLogged; writeState(st); }
+    if (d && st.brokenLogged) patchState(x => { delete x.brokenLogged; });
   }
   if (!d) { d = migrate(DATA); if (!TINFO.source) TINFO.source = "builtin"; }
   useTimetable(d);
@@ -1113,24 +1118,27 @@ async function fetchText(url, secs) {
 // Downloads version.json (at most once a day unless forced). Offline or any error: silent, null.
 // Works out whether this file is a published release (else auto-update pauses: edited by hand).
 async function checkForUpdate(force, secs) {
-  const st = readState();
-  if (!force && st.lastCheck && NOW - new Date(st.lastCheck) < CHECK_EVERY && st.checkedChannel === channel()) return null;
+  const st0 = readState();
+  if (!force && st0.lastCheck && NOW - new Date(st0.lastCheck) < CHECK_EVERY && st0.checkedChannel === channel()) return null;
   let v;
   try { v = await latestRelease(secs); } catch (e) { return null; }
   if (!v || typeof v.version !== "string" || typeof v.fingerprint !== "string") return null;
-  st.lastCheck = NOW.toISOString(); st.checkedChannel = channel();
-  st.latest = v.version; st.notes = v.notes || null;
-  st.release = { version: v.version, file: v.file || "school-widget.js", fingerprint: v.fingerprint, size: v.size, shortcut: v.shortcut || null };
   const own = await readOwn(), fp = own == null ? null : fingerprint(own);
   // this file as it was published: its own release's fingerprint (looked up once per version;
   // not found = not a release, e.g. a copy from the PC; offline = unknown, nothing changes)
-  let rel = v.version === VERSION ? v.fingerprint : st.ownRelease && st.ownRelease.version === VERSION ? st.ownRelease.fingerprint : null, unknown = false;
+  let rel = v.version === VERSION ? v.fingerprint : st0.ownRelease && st0.ownRelease.version === VERSION ? st0.ownRelease.fingerprint : null, unknown = false;
   if (!rel) try { rel = JSON.parse(await fetchText(relFile(VERSION, "version.json"), secs)).fingerprint || null; } catch (e) { unknown = !/404/.test(String(e && e.message || e)); }
-  if (rel) st.ownRelease = { version: VERSION, fingerprint: rel };
-  if (unknown) { } else if (fp && fp !== rel && fp !== v.fingerprint && st.ignoreFp !== fp) st.autoPaused = "edited";
-  else if (st.autoPaused === "edited") st.autoPaused = false;
-  if (st.autoPaused === "rollback" && cmpVersion(v.version, st.pausedAt || VERSION) > 0) st.autoPaused = false;
-  writeState(st);
+  patchState(st => {
+    st.lastCheck = NOW.toISOString(); st.checkedChannel = channel();
+    st.latest = v.version; st.notes = v.notes || null;
+    st.release = { version: v.version, file: v.file || "school-widget.js", fingerprint: v.fingerprint, size: v.size };
+    if (rel) st.ownRelease = { version: VERSION, fingerprint: rel };
+    if (!unknown) { // edited by hand = neither its own release nor the latest (nor trusted by "Обнови все пак")
+      if (fp && fp !== rel && fp !== v.fingerprint && st.ignoreFp !== fp) st.autoPaused = "edited";
+      else if (st.autoPaused === "edited") st.autoPaused = false;
+    }
+    if (st.autoPaused === "rollback" && cmpVersion(v.version, st.pausedAt || VERSION) > 0) st.autoPaused = false;
+  });
   return v;
 }
 // The newest release's version.json for this channel.
@@ -1168,24 +1176,27 @@ async function installUpdate(opts = {}) {
   const own = await readOwn();
   if (own == null) return fail("can't read this script");
   const fm = FileManager.local(), bd = dataPath("backups"), backup = fm.joinPath(bd, `${VERSION}.js.txt`);
+  let backups = null; // the backup list once this version's copy is written (newest first, BACKUPS_KEEP)
   try {
     ensureDir(bd); fm.writeString(backup, own);
-    st.backups = [backup, ...(st.backups || []).filter(b => b !== backup)];
-    st.backups.slice(BACKUPS_KEEP).forEach(b => { try { fm.remove(b); } catch (e) { } });
-    st.backups = st.backups.slice(0, BACKUPS_KEEP);
+    backups = [backup, ...(readState().backups || []).filter(b => b !== backup)];
+    backups.slice(BACKUPS_KEEP).forEach(b => { try { fm.remove(b); } catch (e) { } });
+    backups = backups.slice(0, BACKUPS_KEEP);
     const sfm = scriptFM();
     sfm.writeString(module.filename, code);
     if (fingerprint(sfm.readString(module.filename)) !== rel.fingerprint) throw new Error("read back differs");
   } catch (e) {
     // iOS may not let a widget write the script: install at the next run in the app
     try { scriptFM().writeString(module.filename, own); } catch (e2) { }
-    if (config.runsInWidget) { st.pendingInstall = rel.version; writeState(st); return fail("pending"); }
-    writeState(st); return fail("can't write: " + (e.message || e));
+    patchState(st => { if (backups) st.backups = backups; if (config.runsInWidget) st.pendingInstall = rel.version; });
+    return fail(config.runsInWidget ? "pending" : "can't write: " + (e.message || e));
   }
-  st.pendingVerify = { version: rel.version, backup, from: VERSION };
-  st.justUpdated = rel.version; st.pendingInstall = false;
-  if (opts.manual) { st.autoPaused = false; delete st.ignoreFp; }
-  writeState(st);
+  patchState(st => {
+    st.backups = backups;
+    st.pendingVerify = { version: rel.version, backup, from: VERSION };
+    st.justUpdated = rel.version; st.pendingInstall = false;
+    if (opts.manual) { st.autoPaused = false; delete st.ignoreFp; }
+  });
   return { ok: true, version: rel.version };
 }
 // The daily check, and an install if auto-update is on and not paused. Never throws.
@@ -1221,7 +1232,7 @@ async function holidaysTick(maxAge, secs) {
   try { doc = JSON.parse(await fetchText(HOL_URL, secs)); } catch (e) { return false; }
   if (!holValid(doc)) return false;
   try { writeJSON(holPath(), doc); } catch (e) { return false; }
-  const st2 = readState(); st2.holChecked = NOW.toISOString(); writeState(st2);
+  patchState(st => { st.holChecked = NOW.toISOString(); });
   return true;
 }
 // The city picker's options: the cities in holidays.json (and the saved one, should it have left the list).
@@ -1239,43 +1250,41 @@ function offApplies(e, grade) {
 }
 // After the first good run of a new version: it's confirmed, the backup stays for "Предишна версия".
 function confirmVersion() {
-  const st = readState();
-  if (st.pendingVerify && st.pendingVerify.version === VERSION) { st.pendingVerify = null; writeState(st); }
+  if ((readState().pendingVerify || {}).version === VERSION) patchState(st => { st.pendingVerify = null; });
 }
 // main's catch: a new version that fails on its first run goes back to the backup by itself.
 async function rollbackIfNew(err) {
-  const st = readState(), pv = st.pendingVerify;
+  const pv = readState().pendingVerify;
   if (!pv || pv.version !== VERSION) return false;
   try {
-    const fm = FileManager.local();
-    scriptFM().writeString(module.filename, fm.readString(pv.backup));
-    st.badVersions = [...new Set([...(st.badVersions || []), VERSION])];
-    st.pendingVerify = null; st.justUpdated = null; st.rolledBack = { from: VERSION, to: pv.from, error: String(err && err.message || err) };
-    writeState(st);
+    scriptFM().writeString(module.filename, FileManager.local().readString(pv.backup));
+    patchState(st => {
+      st.badVersions = [...new Set([...(st.badVersions || []), VERSION])];
+      st.pendingVerify = null; st.justUpdated = null; st.rolledBack = { from: VERSION, to: pv.from, error: String(err && err.message || err) };
+    });
     console.error(`Version ${VERSION} failed (${err}); went back to ${pv.from}.`);
     return true;
   } catch (e) { console.error("Going back failed: " + e); return false; }
 }
 // "Предишна версия": back to the newest backup; auto-update pauses until a newer release.
 async function previousVersion() {
-  const st = readState(), b = (st.backups || [])[0];
+  const b = (readState().backups || [])[0];
   if (!b) return { ok: false, reason: "no backup" };
-  const fm = FileManager.local();
   let code;
-  try { code = fm.readString(b); } catch (e) { return { ok: false, reason: "no backup" }; }
+  try { code = FileManager.local().readString(b); } catch (e) { return { ok: false, reason: "no backup" }; }
   try { scriptFM().writeString(module.filename, code); } catch (e) { return { ok: false, reason: "can't write" }; }
-  st.backups = st.backups.slice(1);
-  st.autoPaused = "rollback"; st.pausedAt = st.latest && cmpVersion(st.latest, VERSION) > 0 ? st.latest : VERSION;
-  st.pendingVerify = null; st.justUpdated = null; st.ignoreFp = fingerprint(code);
-  writeState(st);
+  patchState(st => {
+    st.backups = (st.backups || []).filter(x => x !== b);
+    st.autoPaused = "rollback"; st.pausedAt = st.latest && cmpVersion(st.latest, VERSION) > 0 ? st.latest : VERSION;
+    st.pendingVerify = null; st.justUpdated = null; st.ignoreFp = fingerprint(code);
+  });
   const m = code.match(/\nconst VERSION = "([^"]+)";/);
   return { ok: true, version: m ? m[1] : "?" };
 }
 // "Обнови все пак": resume auto-update after a hand edit (this file is then trusted).
 async function resumeUpdates() {
-  const st = readState(), own = await readOwn();
-  st.autoPaused = false; if (own != null) st.ignoreFp = fingerprint(own);
-  writeState(st);
+  const own = await readOwn();
+  patchState(st => { st.autoPaused = false; if (own != null) st.ignoreFp = fingerprint(own); });
 }
 // Switching the channel: saved in the settings; from beta back to stable, when this version is
 // newer than stable's, offers "Върни се към X (stable)" (downgrades only on that tap: opts.downgrade).
@@ -1523,9 +1532,7 @@ function ringImage(d, w, p, color, track, disc, ext) {
   return ctx.getImage();
 }
 // o: { d: size, w: line width, p: 0…1, color, track, disc, ext (see ringImage) }
-// Vertical stacks line their contents up on the left, so each line inside the ring goes on its own
-// row with a flexible gap on both sides. Each gap is at least ~8 pt, so the text gets the ring's
-// width minus 16 pt, and its size is worked out to fit that.
+// The ring picture as the stack's background; each line inside goes through ringRow (centred).
 function ringStack(parent, o) {
   const st = parent.addStack();
   st.size = new Size(o.d, o.ext ? o.ext.h : o.d);
@@ -1552,7 +1559,7 @@ function ringRow(st, fn) {
   fn(row);
   row.addSpacer();
 }
-function ringLabel(st, t, fs, font, color) {
+function ringLabel(st, t, font, color) {
   ringRow(st, row => {
     const x = row.addText(String(t));
     x.font = font; x.textColor = color; x.lineLimit = 1; x.minimumScaleFactor = 0.5;
@@ -1601,10 +1608,10 @@ function ringText(parent, o) {
   const room = ringRoom(o, o.caption ? "two" : (o.box === "square" ? "square" : "wide"));
   const capFs = o.caption ? Math.min(o.capFs || 9, Math.floor(room.w * 0.96 / emWidth(o.caption))) : 0; // caption fits the ring too
   const fs = fitFs(o.text, room.w, o.caption ? room.h - capFs * 1.25 : room.h, o.fs);
-  const cap = () => ringLabel(st, o.caption, capFs, Font.semiboldSystemFont(capFs), o.capColor || C.dim);
+  const cap = () => ringLabel(st, o.caption, Font.semiboldSystemFont(capFs), o.capColor || C.dim);
   st.addSpacer();
   if (o.caption && o.capTop) cap();
-  ringLabel(st, o.text, fs, Font.boldRoundedSystemFont(fs), o.textColor || C.text);
+  ringLabel(st, o.text, Font.boldRoundedSystemFont(fs), o.textColor || C.text);
   if (o.caption && !o.capTop) cap();
   st.addSpacer();
   return st;
@@ -2556,10 +2563,11 @@ function versionCard(msg) {
 // Notices shown once ("Обновено до …", a rollback): cleared after they were on screen.
 function clearNotices() {
   if (!NOTICES.justUpdated && !NOTICES.rolledBack) return;
-  const st = readState();
-  if (NOTICES.justUpdated && st.justUpdated === VERSION) st.justUpdated = null;
-  if (NOTICES.rolledBack) st.rolledBack = null;
-  writeState(st); NOTICES.justUpdated = NOTICES.rolledBack = false;
+  patchState(st => {
+    if (NOTICES.justUpdated && st.justUpdated === VERSION) st.justUpdated = null;
+    if (NOTICES.rolledBack) st.rolledBack = null;
+  });
+  NOTICES.justUpdated = NOTICES.rolledBack = false;
 }
 let CODE_REPLACED = false; // this run has already put another version in the script's file
 // A button in the Версия card (school-widget://update?a=…) → the message shown under it.
@@ -2700,29 +2708,37 @@ function editorPayload(ed = {}) {
     oldGrade: own ? TT_FULL.meta.grade || 0 : 0, oldHol: HOLIDAYS.missing ? HOLIDAYS.schoolYear.replace("-", "/") : "" };
 }
 // A link from the menu, the landing page or the editor (school-widget://data?a=…).
-async function dataAction(q, wv, changed) {
+async function dataAction(q, wv, { changed, apply }) {
   const E = L.ed, js = c => wv.evaluateJavaScript(c);
   const say = (t, b) => js(`say(${JSON.stringify(t)}${b ? "," + JSON.stringify(b) : ""})`);
   const page = (tab, ed) => wv.loadHTML(buildHTML(computeState(NOW), tab, null, ed));
-  if (q.a === "check" || q.a === "save") {
+  // the editor's timetable (q.d): checked on every change; saved (with the city picked on the page) when it has no errors
+  const edited = async save => {
     let d;
     try { d = migrate(JSON.parse(q.d)); } catch (e) { return say(String(e.message || e)); }
     const v = validateData(d);
-    if (q.a === "check" || v.errors.length) { await js(`setVal(${JSON.stringify(v)})`); return q.a === "save" ? say(E.fixFirst) : null; }
+    if (!save || v.errors.length) { await js(`setVal(${JSON.stringify(v)})`); return save ? say(E.fixFirst) : null; }
     const first = !FileManager.local().fileExists(dataPath("data.json"));
     delete d.meta.demo;
     if (q.m === "import" && !d.meta.created) d.meta.created = new Date(NOW).toISOString();
     if (q.m === "import") d.meta.schoolYear = syName(syOf(NOW));
     else if (!d.meta.schoolYear && ownTT()) d.meta.schoolYear = syName(ttYear(TT_FULL));
     saveTimetable(d);
-    if (q.city !== undefined && q.city !== loadSaved().city) { const st = loadSaved(); st.city = S.city = q.city; saveSettings(st); }
+    if (q.city !== undefined) apply({ city: q.city });
     changed(); await reload();
     await page(first ? "t1" : "t2", { done: first, msg: first ? "" : E.saved });
     if (q.cal) Safari.open(calendarPage(q.city));
-    return;
-  }
-  if (q.a === "cancel") return page("t1");
-  if (q.a === "hist") { // Предишни програми: the history/ folder, each one restored or deleted
+  };
+  // a timetable from history/ becomes the current one (and leaves the history)
+  const restore = async f => {
+    let d;
+    try { d = migrate(readJSON(dataPath("history", f))); } catch (e) { return say(String(e.message || e)); }
+    if (validateData(d, { quick: true }).errors.length) return say(E.badHist);
+    saveTimetable(d, f); changed(); await reload();
+    return page("t2", { msg: E.restored });
+  };
+  // Предишни програми: the history/ folder, each one restored or deleted
+  const history = async () => {
     const fm = FileManager.local(), hd = dataPath("history"), t = f => { const d = new Date(parseInt(f)); return `${d.getDate()} ${L.months[d.getMonth()]} ${d.getFullYear()}, ${hm(d)}`; };
     const fs = historyFiles(hd);
     const a = new Alert(); a.title = E.hist; a.message = fs.length ? E.histLead : E.histNone;
@@ -2731,47 +2747,47 @@ async function dataAction(q, wv, changed) {
     a.addCancelAction(E.cancel);
     const i = await a.presentSheet();
     if (i < 0) return;
-    const b = new Alert(); b.title = i < fs.length ? t(fs[i]) : E.histAll; b.message = i < fs.length ? E.undoLead : E.histAllQ;
-    if (i < fs.length) b.addAction(E.restoreThis);
+    const one = i < fs.length, b = new Alert(); b.title = one ? t(fs[i]) : E.histAll; b.message = one ? E.undoLead : E.histAllQ;
+    if (one) b.addAction(E.restoreThis);
     b.addDestructiveAction(E.del); b.addCancelAction(E.cancel);
     const j = await b.presentAlert();
     if (j < 0) return;
-    if (i < fs.length && j === 0) q = { a: "undo", f: fs[i] };
-    else { (i < fs.length ? [fs[i]] : fs).forEach(f => fm.remove(fm.joinPath(hd, f))); return page("t2", { msg: E.deleted }); }
-  }
-  if (q.a === "undo") {
-    let d;
-    try { d = migrate(readJSON(dataPath("history", q.f))); } catch (e) { return say(String(e.message || e)); }
-    if (validateData(d, { quick: true }).errors.length) return say(E.badHist);
-    saveTimetable(d, q.f); changed(); await reload();
-    return page("t2", { msg: E.restored });
-  }
-  if (q.a === "prompt" || q.a === "names") {
-    // the full prompt (with the whole instructions: it works with an AI that can't open links); offline the short one with the link
+    if (one && j === 0) return restore(fs[i]);
+    (one ? [fs[i]] : fs).forEach(f => fm.remove(fm.joinPath(hd, f)));
+    return page("t2", { msg: E.deleted });
+  };
+  // the full prompt (with the whole instructions: it works with an AI that can't open links); offline the short one with the link
+  const copyPrompt = async names => {
     let full = null;
     try { full = await fetchText(PAGES + (S.language === "en" ? "ai/prompt-en.txt" : "ai/prompt.txt"), 8); } catch (e) { }
     if (!full || !/School Widget instructions/.test(full)) full = E.prompt(PAGES + "ai/INSTRUCTIONS.md");
-    Pasteboard.copyString(full + (q.a === "names" ? "\n\n" + namesNote(TT_FULL) : ""));
+    Pasteboard.copyString(full + (names ? "\n\n" + namesNote(TT_FULL) : ""));
     return say(E.copied);
-  }
-  if (q.a === "share") return ShareSheet.present([q.u]);
-  if (q.a === "cal") return Safari.open(calendarPage());
-  if (q.a === "scan") { const a = new Alert(); a.title = E.scan; a.message = E.scanMsg; a.addAction(E.ok); return a.presentAlert(); }
-  if (q.a === "blank") return page("t1", { mode: "import", d: blankTimetable() });
-  if (q.a === "export") {
-    const sh = sharedTimetable(TT_FULL);
-    try { await DocumentPicker.exportString(JSON.stringify(sh, null, 1), `${sh.meta.class || "School Widget"}-${E.fileName}.json`); } catch (e) { } // cancelled
-    return;
-  }
-  if (q.a === "later") { const st = readState(); st.newYearLater = syOf(NOW); writeState(st); return page("t2"); }
-  if (q.a === "paste" || q.a === "file") {
-    const text = q.a === "paste" ? Pasteboard.pasteString() : await pickFile();
-    if (text == null) return q.a === "paste" ? say(E.emptyClip) : null;
+  };
+  // Постави / От файл: the text into the editor (null = nothing there, or the picker was cancelled)
+  const importText = (text, emptyMsg) => {
+    if (text == null) return emptyMsg ? say(emptyMsg) : null;
     const r = prepareImport(text);
     if (r.error) return say(r.error);
     if (r.newer) return say(E.newer, { t: L.set.v.update, a: "install" });
     return page("t1", { mode: "import", d: r.d });
-  }
+  };
+  const ACT = {
+    check: () => edited(false), save: () => edited(true), cancel: () => page("t1"), hist: history,
+    prompt: () => copyPrompt(false), names: () => copyPrompt(true),
+    share: () => ShareSheet.present([q.u]),
+    cal: () => Safari.open(calendarPage()),
+    scan: () => { const a = new Alert(); a.title = E.scan; a.message = E.scanMsg; a.addAction(E.ok); return a.presentAlert(); },
+    blank: () => page("t1", { mode: "import", d: blankTimetable() }),
+    export: async () => {
+      const sh = sharedTimetable(TT_FULL);
+      try { await DocumentPicker.exportString(JSON.stringify(sh, null, 1), `${sh.meta.class || "School Widget"}-${E.fileName}.json`); } catch (e) { } // cancelled
+    },
+    later: () => { patchState(st => { st.newYearLater = syOf(NOW); }); return page("t2"); },
+    paste: () => importText(Pasteboard.pasteString(), E.emptyClip),
+    file: async () => importText(await pickFile(), null),
+  };
+  return ACT[q.a] && ACT[q.a]();
 }
 // "Въведи я на ръка": the demo's bells, Monday–Friday empty (tap a cell to fill it).
 const blankTimetable = () => ({ meta: { schema: SCHEMA }, bells: clone(DATA.bells), week: { 1: [], 2: [], 3: [], 4: [], 5: [] } });
@@ -2821,7 +2837,6 @@ function edPage(P, E) {
   const txt = x => x.text[E.lang] || x.text.bg;
   const inG = (r, g) => { const [a, b] = String(r).split("-").map(Number); return g >= a && g <= (b || a); };
   const lastDef = () => { const g = meta().grade; if (g) for (const k in P.ld) if (inG(k, g)) return P.ld[k]; return P.ld0; };
-  const dates = (a, b) => { const out = []; for (let t = Date.parse(a + "T00:00Z"); t <= Date.parse(b + "T00:00Z"); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
   const fd = s => +s.slice(8) + " " + E.months[+s.slice(5, 7) - 1];
   const sw = (id, label, hint, on) => `<label class="sw"><span>${label}${hint ? `<small>${hint}</small>` : ""}</span><input type="checkbox" id="${id}"${on ? " checked" : ""}></label>`;
   const field = (id, label, v, type = "text", more = "") => `<label class="field"><span>${label}</span><input id="${id}" type="${type}" value="${h(v)}" ${more}></label>`;
@@ -3087,11 +3102,10 @@ function edPage(P, E) {
     if (c.closest("#sh .seg")) { c.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === c)); return; }
     const x = c.dataset.x;
     if (x === "edit") return open();
-    if (x === "hist") { location.href = "school-widget://data?a=hist"; return; }
     if (x === "app") return go("share", { u: P.home }); // the heading's share button: School Widget's own page
     if (x === "imp") { const w = c.parentNode.nextElementSibling; w.hidden = !w.hidden; return; }
     if (x === "menu") { body.classList.remove("done"); return; }
-    if (["prompt", "paste", "file", "names", "later", "export", "cal", "blank", "scan"].includes(x)) return go(x);
+    if (["prompt", "paste", "file", "names", "later", "export", "cal", "blank", "scan", "hist"].includes(x)) return go(x);
     if (x === "pick") { pickN = c.dataset.n; draw(); return scrollTo(0, 0); }
     if (x === "pickDone") { pickN = null; return draw(); }
     if (x === "drop") { skip.add(c.dataset.n); return draw(); }
@@ -3238,16 +3252,16 @@ function buildHTML(s, tab, jump, ed = {}) {
     };
     return ls.map((l, i) => lessonRow(l, showProgress, { up: i ? pc(i - 1, links[i - 1]) : null, down: pc(i, links[i]) })).join("");
   };
-  // Today: today's classes while school is on; after the last bell and on days off, only the next school day's
   // the import buttons (Внеси програма), also on the Week tab
   const impBtns = `<div class="btns" hidden><button class="btn" data-x="paste">${E.paste}</button><button class="btn" data-x="file">${E.file}</button></div>`;
-  // a card with a main button and Внеси програма (the new school year)
   // the first thing a new install shows, and all it shows (no tabs, no demo): get the timetable in
   const land = isDemo() && ed.mode !== "import" ? `<div id="land"><h1>${E.setupTitle}</h1><p class="lead">${E.setupLead}</p>` +
     `<div class="btns col"><button class="btn main" data-x="paste">${E.pasteTT}</button><button class="btn main" data-x="scan">${E.scan}</button><button class="btn" data-x="file">${E.file}</button></div>` +
     `<h3>${E.noTT}</h3><div class="btns col"><button class="btn" data-x="prompt">${E.makeAI}</button><button class="btn" data-x="blank">${E.byHand}</button></div>` +
     `${Script.name() !== "School Widget" ? `<p class="note2">${esc(fillP(E.nameWarn, Script.name()))}</p>` : ""}</div>` : "";
+  // a card with a main button and Внеси програма (the new school year)
   const wcard = (t, lead, x, b, tail) => `<div class="card wc"><div class="wt1">${t}</div><p class="lead">${lead}</p><div class="btns col"><button class="btn main" data-x="${x}">${b}</button><button class="btn" data-x="imp">${E.importBtn}</button></div>${impBtns}${tail}</div>`;
+  // Today: today's classes while school is on; after the last bell and on days off, only the next school day's
   let today = hero();
   if (s.mode === "class" || s.mode === "break") today += `<h3>${L.tabToday}</h3>` + dayList(s.lessons, true);
   else if ((s.mode === "done" || s.mode === "off") && s.nextDay)
@@ -3480,8 +3494,6 @@ bindVer();if(${JSON.stringify(jump || "")}==='ver')document.getElementById('verh
 </script>
 </body></html>`;
 }
-// Shows the full-screen view. Returns true if settings or the timetable were changed.
-// ed: { mode: "import", d } opens the editor on an imported timetable; { done } the "Готово" screen.
 // Settings → a calendar: { title, id }, { "", "" } = none, null = cancelled. Calendar access is asked
 // for only here (and by the widget once one is picked).
 async function pickCalendar(k) {
@@ -3498,6 +3510,8 @@ async function pickCalendar(k) {
   try { cal = (await Calendar.presentPicker(false))[0]; } catch (e) { return null; } // cancelled
   return cal ? { title: cal.title, id: cal.identifier } : null;
 }
+// Shows the full-screen view. Returns true if settings or the timetable were changed.
+// ed: { mode: "import", d } opens the editor on an imported timetable; { done } the "Готово" screen.
 async function showView(s, tab, jump, ed) {
   const wv = new WebView();
   let changed = false, busy = Promise.resolve();
@@ -3526,7 +3540,7 @@ async function showView(s, tab, jump, ed) {
     if (u.startsWith("school-widget://data?")) {
       const q = {};
       for (const kv of u.slice(u.indexOf("?") + 1).split("&")) { const i = kv.indexOf("="); q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); }
-      return queue("Timetable", () => dataAction(q, wv, () => { changed = true; }));
+      return queue("Timetable", () => dataAction(q, wv, { changed: () => { changed = true; }, apply }));
     }
     if (u.startsWith("school-widget://")) {
       try { apply(JSON.parse(decodeURIComponent(u.split("?d=")[1] || ""))); } catch (e) { console.error("Settings page: " + e); }
@@ -3585,11 +3599,11 @@ async function main() {
   // After it, the script ends: no menu to close as well.
   const q = args.queryParameters || {};
   if (q.data) return startImport(prepareImport(q.data));
-  if (setup && !q.view && await offerClipboard()) return;
-  if (setup && !q.view) return showView(computeState(NOW), "t1"); // the setup page, not the menu
-  // run in Scriptable or opened by tapping the widget: straight to the full-screen menu; once after
-  // an update or a rollback, a run in Scriptable opens Settings → Версия, so its notice is seen
+  // run in Scriptable or opened by tapping the widget: straight to the full-screen menu (a new
+  // install: the setup page, after offering a copied timetable); once after an update or a
+  // rollback, a run in Scriptable opens Settings → Версия, so its notice is seen
   if (q.view) return showView(computeState(NOW), q.tab || "t1");
+  if (setup) return await offerClipboard() || showView(computeState(NOW), "t1");
   await syncRemindersSafe();
   const st = readState(), notice = st.justUpdated === VERSION || st.rolledBack;
   await showView(computeState(NOW), notice ? "t4" : "t1", notice ? "ver" : null);

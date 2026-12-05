@@ -118,9 +118,9 @@ function fnvRef(text) {
   });
 
   console.log("migration and groups");
-  await test("schema 0 → 1: meta added, nothing else changed", () => {
+  await test("no meta (typed by hand): this version's schema added, nothing else changed", () => {
     const m = A.migrate(FIX);
-    assert.deepStrictEqual(m.meta, { schema: 1, source: "adopted" });
+    assert.deepStrictEqual(m.meta, { schema: 1 });
     const { meta, ...rest } = m;
     assert.deepStrictEqual(rest, FIX);
     assert(!("meta" in FIX), "migrate must not change its input");
