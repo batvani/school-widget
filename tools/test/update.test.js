@@ -2,6 +2,7 @@
 // Plain node: node tools/test/update.test.js
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const run = require("../preview/run");
+const { REPO, GITHUB } = require("../urls");
 const ROOT = path.join(__dirname, "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "school-widget.js"), "utf8");
 const VER = SRC.match(/\nconst VERSION = "([^"]+)";/)[1];
@@ -10,7 +11,7 @@ const V = k => VER.replace(/^(\d+\.\d+\.)(\d+).*$/, (_, a, b) => a + (+b + k));
 const BETA = VER.replace(/^(\d+)\.(\d+)\..*$/, (_, a, b) => `${a}.${+b + 1}.0-beta.1`);
 const OWN = "/icloud/School Widget.js", STATE = "/docs/school-widget/state.json", DATAF = "/docs/school-widget/data.json", SETF = "/docs/school-widget/settings.json";
 const DAY1 = "2026-11-05T10:20", DAY2 = "2026-11-06T10:20";
-const GH = "https://github.com/batvani/school-widget/releases/", API = "https://api.github.com/repos/batvani/school-widget/releases?per_page=10";
+const GH = GITHUB + "/releases/", API = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
 const LATEST = GH + "latest/download/version.json", rel = (v, f) => `${GH}download/v${v}/${f}`;
 
 const { test, finish } = require("./harness");

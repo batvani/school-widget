@@ -9,12 +9,13 @@ const fs = require("fs"), assert = require("assert");
 const { chromium } = require("playwright");
 const run = require("../preview/run");
 const { SITE, P, open } = require("./site");
-const FIX = JSON.parse(fs.readFileSync(P("tools/preview/fixtures/sample-2027.json"), "utf8"));
-const zlink = t => "z=" + require("zlib").deflateRawSync(Buffer.from(JSON.stringify(t), "utf8"), { level: 9 }).toString("base64url");
+const FIX = require("../preview/fixtures").sample2027();
+const zlink = t => "z=" + encodeZ(t);
 const PHONE = { width: 390, height: 844 }, DESK = { width: 1280, height: 860 };
 const SECTIONS = ["widgets", "try", "menu", "holidays", "timetable", "computer", "install", "help"];
 
-const { test, finish } = require("./harness");
+const { test, finish, encodeZ, encodeD } = require("./harness");
+const { PAGES, GITHUB } = require("../urls");
 
 (async () => {
   let A;
@@ -105,7 +106,7 @@ const { test, finish } = require("./harness");
     await o.close();
   });
   await test("a timetable from install/ (#install&z=… / &d=…): Copy your timetable + Open in School Widget on top of the steps", async () => {
-    for (const h of [zlink(FIX), "d=" + Buffer.from(JSON.stringify(FIX)).toString("base64url")]) {
+    for (const h of [zlink(FIX), "d=" + encodeD(FIX)]) {
       const o = await open(browser, SITE + "#install&" + h, { wait: 900 });
       assert(await o.page.$eval("#tt", e => !e.hidden && e.offsetHeight > 0), "the timetable card shows");
       assert(await o.page.$eval("#tt", e => e.compareDocumentPosition(document.querySelector("#install .step")) & Node.DOCUMENT_POSITION_FOLLOWING), "above the steps");
@@ -246,12 +247,12 @@ const { test, finish } = require("./harness");
     const files = ["README.md", "ai/START.md", "CONTRIBUTING.md", "shortcut/STEPS.md", "ai/INSTRUCTIONS.md", "ai/prompt.txt", "ai/prompt-en.txt", "tools/ai/INSTRUCTIONS.template.md"];
     for (const f of files) {
       const t = fs.readFileSync(P(f), "utf8");
-      const bad = [...t.matchAll(/(?:batvani\.github\.io\/school-widget\/|\{\{PAGES\}\})install\b/g)].map(m => t.slice(m.index, m.index + m[0].length + 12))
+      const bad = [...t.matchAll(new RegExp("(?:" + PAGES.replace(/^https:\/\//, "").replace(/\W/g, "\\$&") + "|\\{\\{PAGES\\}\\})install\\b", "g"))].map(m => t.slice(m.index, m.index + m[0].length + 12))
         .filter(m => !/install\/(#|")/.test(m)); // install/#z=… links and encode.py's page="…install/" are automatic
       assert.deepStrictEqual(bad, [], f);
     }
     const ins = fs.readFileSync(P("ai/INSTRUCTIONS.md"), "utf8");
-    assert(ins.includes("https://batvani.github.io/school-widget/#install") && ins.includes("https://batvani.github.io/school-widget/#computer"));
+    assert(ins.includes(PAGES + "#install") && ins.includes(PAGES + "#computer"));
     assert(fs.readFileSync(P(".github/workflows/pages.yml"), "utf8").includes("landing/"), "pages.yml publishes the landing page");
   });
   await browser.close();

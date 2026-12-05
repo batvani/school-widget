@@ -10,4 +10,8 @@ function finish() { console.log(`\n${passed} passed, ${failed} failed`); process
 const clone = o => JSON.parse(JSON.stringify(o));
 // onPresent for run(): the page's link is followed (the script's shouldAllowRequest), then a moment for its async work
 const tap = url => async wv => { wv.shouldAllowRequest({ url }); await new Promise(r => setTimeout(r, 50)); };
-module.exports = { test, testSync, finish, clone, tap };
+// the import links' encodings: base64url of the raw bytes; of the deflated JSON (#z= / school-widget:z:); of the JSON (#d= / school-widget:d:)
+const b64url = buf => Buffer.from(buf).toString("base64url");
+const encodeZ = obj => b64url(require("zlib").deflateRawSync(Buffer.from(JSON.stringify(obj), "utf8"), { level: 9 }));
+const encodeD = obj => b64url(Buffer.from(JSON.stringify(obj), "utf8"));
+module.exports = { test, testSync, finish, clone, tap, b64url, encodeZ, encodeD };

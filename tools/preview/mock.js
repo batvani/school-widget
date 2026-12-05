@@ -2,11 +2,13 @@
 const fs = require("fs");
 
 function css(c) { return c ? c.css : "inherit"; }
+// the colour mode Color.dynamic answers for: run() sets it from its `mode` option (default: the MODE environment variable)
+const look = { mode: null };
 class Color {
   constructor(hex, a = 1) { this.hex = hex; this.a = a; const h = hex.replace("#", ""); const n = parseInt(h, 16); this.css = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; }
   get alpha() { return this.a; }
   static white() { return new Color("#ffffff"); } static black() { return new Color("#000000"); }
-  static dynamic(l, d) { return process.env.MODE === "light" ? l : d; }
+  static dynamic(l, d) { return look.mode === "light" ? l : d; }
 }
 const mkFont = (w, r) => s => ({ size: s, weight: w, rounded: !!r });
 const Font = {
@@ -106,4 +108,4 @@ function renderWidget(w, family) {
   return `<div class="wid ${lock ? "lock" : ""}" data-fam="${family}" style="width:${W}px;height:${H}px;border-radius:${lock ? 8 : 22}px;background:${bg};padding:${p[0]}px ${p[3]}px ${p[2]}px ${p[1]}px;display:flex;flex-direction:${inline ? "row" : "column"};align-items:center;justify-content:center;gap:${w.spacing || 0}px">${w.children.map(c => renderEl(c, inline ? "h" : "v")).join("")}</div>`;
 }
 
-module.exports = { Color, Font, Size, Point, Rect, Path, DrawContext, SFSymbol, LinearGradient, ListWidget, renderWidget };
+module.exports = { look, Color, Font, Size, Point, Rect, Path, DrawContext, SFSymbol, LinearGradient, ListWidget, renderWidget };

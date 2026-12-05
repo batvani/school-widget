@@ -3,22 +3,19 @@
 // Plain node: node tools/test/release.test.js
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const run = require("../preview/run");
+const { test, finish } = require("./harness");
+const { GITHUB } = require("../urls");
 const { build, squash, fnv, size, notesFor } = require("../release");
 const ROOT = path.join(__dirname, "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "school-widget.js"), "utf8");
 const CL = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
 const VER = SRC.match(/\nconst VERSION = "([^"]+)";/)[1];
 const OWN = "/icloud/School Widget.js", STATE = "/docs/school-widget/state.json";
-const GH = "https://github.com/batvani/school-widget/releases/";
+const GH = GITHUB + "/releases/";
 const make = v => SRC.replace(`// Version ${VER} —`, `// Version ${v} —`).replace(`\nconst VERSION = "${VER}";`, `\nconst VERSION = "${v}";`);
 const NEXT = VER.replace(/\d+$/, n => +n + 1), ESC = v => v.replace(/\./g, "\\."); // the version after this one (the tests are about the next release)
 const withNotes = v => CL.replace(new RegExp(`^(## ${ESC(VER)} )`, "m"), `## ${v.replace(/-.*/, "")} — 1 Dec 2026\nНакратко: тест\nIn short: test\n\n$1`);
 
-let passed = 0, failed = 0;
-async function test(name, fn) {
-  try { await fn(); passed++; console.log("  ok  " + name); }
-  catch (e) { failed++; console.log("  FAIL " + name + "\n       " + (e.stack || e).toString().split("\n").slice(0, 4).join("\n       ")); }
-}
 const refused = (fn, re) => assert.throws(fn, e => re.test(e.message), re);
 
 (async () => {
@@ -76,13 +73,11 @@ const refused = (fn, re) => assert.throws(fn, e => re.test(e.message), re);
     let n = 0;
     for (const mode of ["dark", "light"]) for (const lang of ["bg", "en"]) for (const t of ["2026-11-05T08:35", "2026-11-05T10:20", "2026-11-05T10:47", "2026-11-05T15:00", "2026-11-07T11:00", "2026-12-28T10:00", "2027-07-10T10:00"])
       for (const fam of ["small", "medium", "large", "accessoryRectangular", "accessoryCircular", "accessoryInline"]) for (const lay of fam === "medium" ? ["", "layout=day", "layout=list"] : [""]) {
-        process.env.MODE = mode;
-        const o = { settings: { language: lang }, param: lay };
+        const o = { settings: { language: lang }, param: lay, mode };
         const a = await run(t, fam, o), b = await run(t, fam, Object.assign({}, o, { src: SQ }));
         assert.strictEqual(hash([b.widget, b.logs, b.scheduled.length]), hash([a.widget, a.logs, a.scheduled.length]), `${mode} ${lang} ${t} ${fam} ${lay}`);
         n++;
       }
-    process.env.MODE = "dark";
     assert(n > 200);
   });
   await test("the squashed copy's menu page looks the same in Chromium (pixel for pixel) and its script has no errors", async () => {
@@ -105,6 +100,5 @@ const refused = (fn, re) => assert.throws(fn, e => re.test(e.message), re);
     assert(notesFor(CL, VER).bg.length > 20 && CL.includes("Накратко: " + notesFor(CL, VER).bg));
   });
 
-  console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  finish();
 })().catch(e => { console.error(e); process.exit(1); });

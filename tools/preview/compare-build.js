@@ -7,17 +7,14 @@ const fs = require("fs"), path = require("path");
 const live = require("./live");
 const { squash } = require("../release");
 const READABLE = fs.readFileSync(path.join(__dirname, "..", "..", "school-widget.js"), "utf8");
-const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sample-2027.json"), "utf8"));
-const copy = o => JSON.parse(JSON.stringify(o));
+const { sample2027, importSample } = require("./fixtures");
+const FIX = sample2027(), copy = o => JSON.parse(JSON.stringify(o));
 const SQUASHED = squash(READABLE);
 const T0 = "2026-11-05T10:20";
 
 function screens() {
   const L = [], add = (name, opts, drive, when) => L.push({ name, opts, drive: drive || (async () => { }), when });
-  const IMP = copy(FIX);
-  IMP.week["1"][4] = { name: "ПП Информатика", room: "111?" };
-  IMP.week["2"][4] = { name: "Английски / Немски", room: "101 / 102", groups: [{ label: "Английски", name: "Английски език", room: "101" }, { label: "Немски", name: "Немски език", room: "102" }] };
-  IMP.week["3"][5] = { name: "Физическо възпитание и спорт" };
+  const IMP = importSample({ longName: true });
   const imp = { data: null, query: { data: "school-widget:j:" + JSON.stringify(IMP) } }, edit = { data: FIX, query: { view: "1", tab: "t2" } };
   // Today at several moments, every tab, both languages, themes in settings
   for (const lang of ["bg", "en"]) for (const th of [undefined, "light", "dark"]) for (const tab of ["t1", "t2", "t3", "t4"])

@@ -67,8 +67,7 @@ function same(a, b, where) {
   async function script(list) {
     let h = "";
     for (const [k, m, mode] of list) {
-      process.env.MODE = mode;
-      const r = await run(D.DEMO_DATE + "T" + hm(m), KINDS[k], { data: D.DEMO, settings: { language: "en" } });
+      const r = await run(D.DEMO_DATE + "T" + hm(m), KINDS[k], { data: D.DEMO, settings: { language: "en" }, mode });
       h += `<div class="box">${M.renderWidget(r.widget, KINDS[k])}</div>`;
     }
     await page.setContent(`<html><head><meta charset="utf-8">${FONT}</head><body>${h}</body></html>`);

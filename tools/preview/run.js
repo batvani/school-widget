@@ -5,6 +5,7 @@
 //   DATA_FILE=<path> node …   another timetable file (any schema)
 //   DATA_FILE=builtin node …  no data file: the script uses (or adopts) its built-in DATA
 // run(time, family, opts): opts.app, opts.param, opts.query, opts.settings, opts.onPresent, and
+//   opts.mode     "dark" (default) or "light": what Color.dynamic answers (default: the MODE environment variable)
 //   opts.src      another script's text instead of ../../school-widget.js
 //   opts.data     the data file's content (object or text); null = no data file (overrides DATA_FILE)
 //   opts.holidays the downloaded holidays.json (object or text; default holidays/list.json); null = none yet
@@ -69,6 +70,7 @@ const CAL = {
 };
 
 async function run(nowStr, family, opts = {}) {
+  M.look.mode = opts.mode || process.env.MODE || "dark";
   const src = (opts.src || SRC).replace("const TEST_NOW = null;", `const TEST_NOW = ${JSON.stringify(nowStr)};`);
   let calendar = [], widget = null, logs = [], html = null, scheduled = [], alerts = [], evals = [], copied = [], opened = [], shared = [], exported = [];
   const files = Object.assign({}, opts.files || {}), dirs = new Set();

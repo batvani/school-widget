@@ -5,8 +5,9 @@
 // node tools/test/share.test.js
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const { test, finish, clone } = require("./harness");
+const { PAGES } = require("../urls");
 const live = require("../preview/live");
-const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "../preview/fixtures/sample-2027.json"), "utf8"));
+const FIX = require("../preview/fixtures").sample2027();
 const T = "2026-11-05T10:20", DATA = "/docs/school-widget/data.json", STATE = "/docs/school-widget/state.json";
 const saved = r => JSON.parse(r.files[DATA]);
 const text = (p, sel) => p.$eval(sel, e => e.textContent);
@@ -40,7 +41,7 @@ const program = { view: "1", tab: "t2" };
     assert(what.includes("И двете групи") && what.includes("✕ Твоите важни"), what);
     assert.strictEqual(r.shared.length, 1);
     const [u] = r.shared[0];
-    assert(u.startsWith("https://batvani.github.io/school-widget/install/#z="), u.slice(0, 80));
+    assert(u.startsWith(PAGES + "install/#z="), u.slice(0, 80));
     assert.deepStrictEqual(A.parseImport(u).data, SHARED);
     assert(!u.includes("important") && A.parseImport(u).data.week["2"][4].groups.length === 2);
     console.log(`       link: ${u.length} characters`);

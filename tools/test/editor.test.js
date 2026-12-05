@@ -4,16 +4,16 @@
 // node tools/test/editor.test.js (needs Playwright, like check.js)
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const { test, finish, clone } = require("./harness");
+const { PAGES } = require("../urls");
 const live = require("../preview/live");
 const run = require("../preview/run");
-const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "../preview/fixtures/sample-2027.json"), "utf8"));
+const { sample2027, importSample } = require("../preview/fixtures");
+const FIX = sample2027();
 const T = "2026-11-05T10:20", DATA = "/docs/school-widget/data.json";
 const saved = r => JSON.parse(r.files[DATA]);
 const hist = r => Object.keys(r.files).filter(f => /\/school-widget\/history\/\d+\.json$/.test(f));
 // an AI's answer: a split class, an unsure room
-const IMP = clone(FIX);
-IMP.week["1"][4] = { name: "ПП Информатика", room: "111?" };
-IMP.week["2"][4] = { name: "Английски / Немски", room: "101 / 102", groups: [{ label: "Английски", name: "Английски език", room: "101" }, { label: "Немски", name: "Немски език", room: "102" }] };
+const IMP = importSample();
 const answer = "Ето програмата ти:\n```json\n" + JSON.stringify(IMP, null, 1) + "\n```\nКопирай я.";
 
 const text = (p, sel) => p.$eval(sel, e => e.textContent);
@@ -105,7 +105,7 @@ async function editCell(page, settle, k, p, f) { await page.click(cell(k, p)); a
     assert.strictEqual(cells, 7 * 5, "7 bells × Mon–Fri, all empty");
     assert.deepStrictEqual(done, { order: ["За теб", "Програмата"], folded: true, cls: "done" });
     assert.strictEqual(JSON.parse(r.files["/docs/school-widget/settings.json"]).city, "Варна");
-    assert.deepStrictEqual(r.opened, ["https://batvani.github.io/school-widget/calendar/?grade=10&city=%D0%92%D0%B0%D1%80%D0%BD%D0%B0"]);
+    assert.deepStrictEqual(r.opened, [PAGES + "calendar/?grade=10&city=%D0%92%D0%B0%D1%80%D0%BD%D0%B0"]);
     assert.strictEqual(saved(r).week["1"][0].name, "Математика");
   });
   await test("an imported timetable that repeats the official days off keeps only its own; Сканирай QR код explains the Camera", async () => {
@@ -125,7 +125,7 @@ async function editCell(page, settle, k, p, f) { await page.click(cell(k, p)); a
     let msg;
     const r = await live(T, { data: null, query: { view: "1" } }, async (page, settle) => { await settle(); await page.click('[data-x="prompt"]'); await settle(); msg = await text(page, "#say"); });
     assert.strictEqual(r.copied.length, 1);
-    assert(r.copied[0].includes("https://batvani.github.io/school-widget/ai/INSTRUCTIONS.md"));
+    assert(r.copied[0].includes(PAGES + "ai/INSTRUCTIONS.md"));
     assert(/копиран/.test(msg));
   });
   await test("the clipboard with no timetable, an empty one, a newer schema: a message, nothing saved", async () => {

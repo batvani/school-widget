@@ -2,8 +2,8 @@
 # VERSION, and CHANGELOG.md must have the version's "Накратко:" / "In short:" lines), then a GitHub
 # PRE-RELEASE with school-widget.js and version.json attached. Phones on beta get it at their next
 # daily check. To make it stable: on GitHub, edit the release, untick "Set as a pre-release", tick
-# "Set as the latest release" → Update release (phones on stable get it, and the Pages workflow
-# puts it on batvani.github.io).
+# "Set as the latest release" → Update release (phones on stable get it, and the Shortcut, the
+# install script and the landing page's download then give it: they use releases/latest/download).
 #   git tag v1.8.0 && git push origin v1.8.0
 name: release
 on:
