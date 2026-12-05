@@ -1662,10 +1662,10 @@ function linkParts(links, run, a = run.a, b = run.b) {
   }
   return parts;
 }
-// Colour of a link over the classes ls (states: "done" / "now" / "next"). Grey, or with
+// Colour of a link over the classes ls (st: a class → "done" / "now" / "next"). Grey, or with
 // colours on: green next to the current class, red when every class is important.
-function linkColor(ls, states, f, coloured) {
-  const done = states.every(x => x === "done");
+function linkColor(ls, st, f, coloured) {
+  const states = ls.map(st), done = states.every(x => x === "done");
   if (coloured) {
     if (f.isClass && states.includes("now")) return C.green;
     if (ls.every(l => l.hot)) return done ? C.ringRedFaded : C.ringRed;
@@ -1763,13 +1763,13 @@ function boxImage(o, a, b, links, day, s, f) {
   const ctx = new DrawContext();
   ctx.size = new Size(W, H); ctx.opaque = false; ctx.respectScreenScale = true;
   const x = room ? W - o.roomCol + h : h, w = (room ? o.roomCol : W) - K.line, y = k => (k - a) * o.rowH;
-  const st = l => rowState(s, f, l), parts = linkParts(links, run, a, b);
-  parts.forEach((p, j) => {
-    const first = j === 0, last = j === parts.length - 1;
-    p.openTop = first && a > run.a; p.openBot = last && b < run.b;  // goes on in the other column
-    p.top = first ? (p.openTop ? 0 : h) : y(p.a);
-    p.bot = last ? (p.openBot ? H : H - h) : y(p.b + 1);
-    p.cTop = !p.openTop && (p.solid || first); p.cBot = !p.openBot && (p.solid || last);
+  const st = l => rowState(s, f, l);
+  // each part's edges: open where the run goes on in the other column, corners where it closes
+  const parts = linkParts(links, run, a, b).map((p, j, all) => {
+    const first = j === 0, last = j === all.length - 1, openTop = first && a > run.a, openBot = last && b < run.b;
+    return Object.assign({}, p, { openTop, openBot,
+      top: first ? (openTop ? 0 : h) : y(p.a), bot: last ? (openBot ? H : H - h) : y(p.b + 1),
+      cTop: !openTop && (p.solid || first), cBot: !openBot && (p.solid || last) });
   });
   if (!room) parts.forEach(p => {
     for (let q = p.a; q <= p.b; q++) {
@@ -1779,7 +1779,7 @@ function boxImage(o, a, b, links, day, s, f) {
     }
   });
   const coloured = S.linkColors && S.linkOutlines, dash = [K.dash, K.dashGap];
-  const color = (i, j) => { const ls = day.slice(i, j + 1); return linkColor(ls, ls.map(st), f, coloured); };
+  const color = (i, j) => linkColor(day.slice(i, j + 1), st, f, coloured);
   parts.forEach((p, j) => {
     const y0 = p.cTop || p.openTop ? p.top : p.top - r, y1 = p.cBot || p.openBot ? p.bot : p.bot + r;
     outlinePts(x, y0, w, y1, r, p.cTop, p.cBot).forEach(pl => strokeLine(ctx, pl, color(p.a, p.b), K.line, p.solid ? null : dash));
@@ -1884,6 +1884,9 @@ const rowNameColor = (l, done) => done ? (l.hot ? C.fadedRed : C.faded) : nameCo
 function focusTint(r, f, radius) { r.backgroundColor = f.isClass ? C.tintClass : C.tintBreak; r.cornerRadius = T.sp[radius]; }
 // The invisible stand-in for a missing room (ФВС), as wide as a usual room number.
 const NO_ROOM = "000";
+// A row's room. No room (ФВС): an invisible placeholder, so the row is laid out like the others; with no
+// text there (or an empty one) iOS shrank the row's start time (seen on the phone).
+const roomText = (r, l, fs, color) => txt(r, l.room || NO_ROOM, fs, { color: l.room ? color : C.clear, scale: 0.8 });
 const ringColor = l => l.hot ? C.ringRed : C.normal;
 // Big number with small words on the same baseline ("15 мин", "след 8 мин", "Утре 08:00"). iOS only
 // lines up the bottoms of text boxes, so the small words get bottom padding to sit on the big
@@ -2069,7 +2072,7 @@ function homeMedium(w, s) {
   const link = (a, b) => a >= 0 && b === a + 1 ? links[a] : null;
   const state = l => f.isClass && l === f.l ? "now" : "next";
   const piece = (a, kind, o) => Object.assign({ w: ring.w, dash: kind === "room" ? K.ringDash : null,
-    color: linkColor([day[a], day[a + 1]], [state(day[a]), state(day[a + 1])], f, S.linkColors) }, o);
+    color: linkColor([day[a], day[a + 1]], state, f, S.linkColors) }, o);
   const belowLen = margin; // from the ring's edge to the row's bottom
   rows.forEach((it, i) => {
     const ix = at(it), up = i ? link(at(rows[i - 1]), ix) : null, down = i < rows.length - 1 ? link(ix, at(rows[i + 1])) : null;
@@ -2171,10 +2174,7 @@ function dayRow(parent, l, state, f, k, rowH, ext) {
   txt(col(r, k.what), name, nfs, { weight: bold ? "bold" : "semibold", color: textC, scale: 0.8, fitW: k.what });
   // where: right-aligned room, the row's only flexible part
   r.addSpacer();
-  // no room (ФВС): an invisible placeholder, so the row is laid out like the others; with no text
-  // here (or an empty one) iOS shrank the row's start time (seen on the phone)
-  const room = l.room || NO_ROOM;
-  txt(r, room, fitSize(room, T.fs[G.rowRoom], k.where - T.flexMin), { color: !l.room ? C.clear : done ? C.faded : C.text, scale: 0.8 });
+  roomText(r, l, fitSize(l.room || NO_ROOM, T.fs[G.rowRoom], k.where - T.flexMin), done ? C.faded : C.text);
 }
 // The bottom section: the holiday on a named day off, otherwise the countdown to the next break.
 function largeFooter(s) {
@@ -2230,16 +2230,16 @@ function homeLarge(w, s) {
   // back-to-back classes in the same room: a line between their rings, solid for the same
   // class; for only the same room dashed, or, when the rings are close (7 classes), split in
   // the middle, since dashes that short don't read (the user asked)
-  const states = day.map(l => !f.live ? "next" : l === f.l ? "now" : l.end <= s.now ? "done" : "next");
+  const state = l => !f.live ? "next" : l === f.l ? "now" : l.end <= s.now ? "done" : "next";
   // Every ring's picture is the row's full height (with or without lines), so all rows are built
   // the same way and the pictures meet exactly at the row edges.
   const links = dayLinks(day), wr = T.ring.row.w, dashed = 2 * padV >= T.link.dashMin;
-  const piece = (i, above) => ({ w: wr, color: linkColor([day[i], day[i + 1]], [states[i], states[i + 1]], f, S.linkColors),
+  const piece = (i, above) => ({ w: wr, color: linkColor([day[i], day[i + 1]], state, f, S.linkColors),
     split: links[i] === "room" && !dashed ? T.link.split : 0, dash: links[i] === "room" && dashed ? T.link.ringDash : null,
     phase: above ? padV : 0 });
   day.forEach((l, i) => {
     const above = i > 0 && links[i - 1] ? piece(i - 1, true) : null, below = links[i] ? piece(i, false) : null;
-    dayRow(w, l, states[i], f, k, rowH, { above, below });
+    dayRow(w, l, state(l), f, k, rowH, { above, below });
   });
   if (!ft) return;
   if (near) w.addSpacer(near);
@@ -2285,8 +2285,7 @@ function miniRow(parent, l, state, f, o) {
     scale: 0.8, fitW: nameW });
   r.addSpacer();
   const roomC = done ? C.faded : C.text;
-  // no room (ФВС): an invisible placeholder, as in the large widget's rows
-  if (!o.roomCol) return txt(r, l.room || NO_ROOM, fs, { color: l.room ? roomC : C.clear, scale: 0.8 });
+  if (!o.roomCol) return roomText(r, l, fs, roomC);
   // a fixed-width horizontal stack centres its content (layout rule 2)
   const rc = hRow(r); rc.size = new Size(o.roomCol, 0);
   if (l.room) txt(rc, l.room, fs, { color: roomC, scale: 0.8, fitW: o.roomCol - 2 * T.sp.xxs });
